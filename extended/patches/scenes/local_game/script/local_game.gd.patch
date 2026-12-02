@@ -1,7 +1,7 @@
 diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/local_game.gd
 --- a/scenes/local_game/script/local_game.gd
 +++ b/scenes/local_game/script/local_game.gd
-@@ -61,6 +61,22 @@ var can_check_for_connect_requests = false
+@@ -61,12 +61,29 @@ var can_check_for_connect_requests = false
  
  signal game_session_ended()
  
@@ -24,7 +24,14 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  func _ready() -> void :
  
  	GameManager.can_input_switch = false
-@@ -78,6 +94,7 @@ func _ready() -> void :
+ 	GameManager.local_game = true
+ 	GameManager.in_game = true
+ 
++	_mp8_adopt_local_presences()
+ 	setup_scores()
+ 
+ 	intermission_manager.game = self
+@@ -78,6 +95,7 @@ func _ready() -> void :
  	register_effects()
  	get_tree().get_root().connect("size_changed", _viewport_size_changed)
  	_viewport_size_changed()
@@ -32,7 +39,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	PauseMenu.show_quit_to_menu = true
  	PauseMenu.set_can_activate(true)
-@@ -92,16 +109,39 @@ func _ready() -> void :
+@@ -92,16 +110,60 @@ func _ready() -> void :
  
  func _exit_tree() -> void :
  
@@ -63,6 +70,27 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
 +	return cover is ColorRect and cover.is_visible_in_tree() and cover.material == null and cover.color.a >= 1.0 \
 +		and cover.modulate.a >= 1.0 and cover.self_modulate.a >= 1.0 and cover.get_global_rect().encloses(window)
 +
++# [MP8] Another mod's lobby (Offline Bots') may build the presences without putting them in the tree or giving them
++# a seat. A dropped pad's press and release of A are read in the presence's _physics_process, so off the tree that
++# pad never plays again. Presences the lobby left from an earlier match are freed.
++func _mp8_adopt_local_presences() -> void :
++	var current: Array = PlayerManager.player_presences.values()
++	for p in current:
++		if is_instance_valid(p) and p.local and not p.is_inside_tree():
++			PlayerManager.add_child(p)
++	for child in PlayerManager.get_children():
++		if child is PlayerPresence and child.local and not child.is_queued_for_deletion() and not current.has(child):
++			child.queue_free()
++	for seat in GameManager.local_game_data.keys():
++		var data = GameManager.local_game_data[seat]
++		var device = data.get("device") if data is Dictionary else null
++		if not (device is int) or not PlayerManager.player_presences.has(device):
++			continue
++		var p = PlayerManager.player_presences[device]
++		if is_instance_valid(p) and p.mp8_local_seat < 0:
++			p.mp8_local_seat = int(seat)
++			p.set_meta("mp8_local_seat", int(seat))
++
  func setup_scores():
  
  	for key in PlayerManager.player_presences.keys():
@@ -72,7 +100,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  func generate_session_playlist():
  
-@@ -176,6 +216,8 @@ func show_score():
+@@ -176,6 +238,8 @@ func show_score():
  	intermission_manager.screen_score.check_to_show_score()
  
  func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: bool, _total_rounds: int = -1, ):
@@ -81,7 +109,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	Globals.current_minigame_identifier = minigame_identifier
  
-@@ -192,11 +234,17 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
+@@ -192,11 +256,17 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
  
  		minigame.minigame_loaded.disconnect(_on_minigame_loaded)
  		minigame.minigame_ready.disconnect(_on_minigame_ready)
@@ -99,7 +127,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	var minigame_instance = minigame_scene.instantiate()
  	minigame = minigame_instance
  
-@@ -206,12 +254,16 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
+@@ -206,12 +276,16 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
  	minigame.player_scores_finalized.connect(_on_minigame_player_score_finalized)
  
  	GameManager.current_minigame_identifier = minigame_identifier
@@ -117,7 +145,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	if not more_rounds:
  		for k in game_score_by_network_id.keys():
-@@ -223,6 +275,7 @@ func update_scores(more_rounds: bool):
+@@ -223,6 +297,7 @@ func update_scores(more_rounds: bool):
  
  @rpc("authority", "call_local", "reliable")
  func clear_minigame_rpc(was_cutscene_minigame: bool):
@@ -125,7 +153,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	MusicManager.filter_controller.begin_shift(MusicManager.filter_controller.effect_low_pass.cutoff_hz, 300, 0)
  
-@@ -299,8 +352,12 @@ func _on_minigame_loaded(_network_id: int):
+@@ -299,8 +374,12 @@ func _on_minigame_loaded(_network_id: int):
  	capture_input = false
  
  func _on_minigame_ready(_network_id: int):
@@ -140,7 +168,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	state_machine.transition_to_rpc(&"MinigameStart")
  	minigame.initialize(
  		session_current_minigame_round, 
-@@ -308,14 +365,44 @@ func _on_minigame_ready(_network_id: int):
+@@ -308,14 +387,44 @@ func _on_minigame_ready(_network_id: int):
  		total_score_by_network_id
  	)
  

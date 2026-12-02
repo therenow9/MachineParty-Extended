@@ -3,7 +3,7 @@ extends Node
 # Dev-only and windowed, beside a cl_playtest launch on 8 Player Support (7 bots, 8 seats):
 # renders for roadmap steps 9 and 10, today's look and each candidate, applied to the live game.
 #   MP8_RENDER=duckhunt[:1]            Duck Hunt's two hunter tiles (":1": one hunter, for 2-5 players): MAG/RATE,
-#                                      the look-speed prompt, the seat list
+#                                      the look-speed prompt, the seat list, the ducks' label with 6 and 8 7-letter names
 #   MP8_RENDER=intro[:<layout>]        the session intro, not skipped; layout squeeze|half|neighbour|compact|decker|stack;
 #                                      MP8_LIGHT=<energy>, MP8_VIEW=down,back[,right] and MP8_SWEEP=1 tune decker and stack;
 #                                      MP8_PACE=<s> previews a pace per insert,
@@ -13,19 +13,29 @@ extends Node
 #   MP8_RENDER=intro:explore            the same, and at the 5th insert the camera pulled back and panned, the racks logged
 #   MP8_RENDER=snap[:<every s>[:<count>]]  a shot every 1.5 s (40 shots) from the first minigame's load, or from the
 #                                      local lobby's with MP8_SNAP_FROM=lobby; MP8_TAG=<x> names the folder
-#   MP8_LOCALE=EN|ZHS|ZHT              any mode: the game's language from the start (and again at snap's first shot)
+#   MP8_LOCALE=EN|ZHS|ZHT|ES|ES_ES     any mode: the game's language from the start (and again at snap's first shot)
 #   MP8_RENDER=text                    Duck Hunt (8 players): the online role reveal for one, two and two long names,
-#                                      and the shouts, in the game's EN, ZHS and ZHT
+#                                      and the shouts, in the game's EN, ZHS, ZHT, ES and ES_ES
 #   MP8_RENDER=refusal[:<wait s>]      alone (run_selftest.sh mp8_render --windowed --overtime=mp8): each refusal dialog on the main
-#                                      menu, then GameCube Controller Support's two toasts, in EN, ZHS and ZHT, then quits
+#                                      menu, then GameCube Controller Support's two toasts, in all five languages, then quits
 #   MP8_RENDER=title[:<wait s>]        alone, like refusal: the main menu without the splash, then each candidate of
 #                                      tools/make_title.py (MP8_TITLE_ART=<folder>, default %TEMP%/.../title_art) placed
 #                                      just after the logo, one shot each, then quits
 #   MP8_RENDER=fade                    Debris Platforms (run_playtest.sh launch JunkPlatform --local, 8 seats): 3 s into
 #                                      play the two front decks collapse; shots before, 0.3 s after (slammed) and 1.5 s
-#                                      and 4 s after (faded), each press's transparency logged; again in round 2, then quits.
+#                                      and 4 s after (faded where it covers a living deck), each press's transparency logged; again in round 2, then quits.
 #                                      MP_GAME_ARGS="mp8junkfade=<opacity>" picks the candidate (a -test build only),
 #                                      MP8_TAG names it
+#   MP8_RENDER=hide[:<rule>[:<back>]]  Debris Platforms, like fade: which living players each slammed press hides.
+#                                      3 s into play (6 s on an online client) each press is lowered to its slam height
+#                                      in turn and rays to its collider log the decks and standing players it covers; the
+#                                      one covering most slams, each moment is shot solid and faded from one paused frame
+#                                      with a pixel count, a back press over nobody slams, then the covered decks
+#                                      collapse. The mod drives the fade itself (the build's is overridden each frame):
+#                                      rule body|deck|all (all: today's fade) or build (the build's own fade, only read),
+#                                      back r1 (0.3 s at the death) | r2 (0.5 s wait, 0.3 s) | r3 (1 s).
+#                                      MP8_HIDE_TAKE=1: only the slam, the fade and the covered deck's collapse, for a
+#                                      --record take. Quits after, except on an online client.
 # Shots and result.txt go to %TEMP%/machine-party-tests/mp8_render/<mode>/. The launch ends the run.
 
 const HUNTER_SCRIPT := "hunter_player.gd"
@@ -111,7 +121,7 @@ func _on_node_added(node: Node) -> void:
 	if node.scene_file_path == LOCAL_GAME and _mode == "intro":
 		Globals.skipping_intro_cutscene = false
 		say("intro not skipped")
-	if _mode == "fade" and node is Minigame and "junk_handler" in node:
+	if _mode in ["fade", "hide"] and node is Minigame and "junk_handler" in node:
 		_junk = node
 	var from_lobby := OS.get_environment("MP8_SNAP_FROM") == "lobby"
 	if _mode == "snap" and _snap_t < 0.0 and (node.scene_file_path == LOCAL_LOBBY if from_lobby else node is Minigame):
@@ -136,6 +146,7 @@ func _on_node_added(node: Node) -> void:
 		node.ready.connect(_on_intro_ready, CONNECT_ONE_SHOT)
 
 func _process(delta: float) -> void:
+	_clock += delta
 	_pace(delta)
 	_beep()
 	if _busy or _done:
@@ -145,6 +156,10 @@ func _process(delta: float) -> void:
 	if _mode == "fade" and is_instance_valid(_junk) and _junk.is_inside_tree() and _junk.junk_handler.active:
 		_busy = true
 		_fade.call_deferred()
+	# The junk runs on the server alone: a client starts once the players are in.
+	if _mode == "hide" and is_instance_valid(_junk) and _junk.is_inside_tree() and (_junk.junk_handler.active 			or (not multiplayer.is_server() and _junk.players_node.get_child_count() > 0)):
+		_busy = true
+		_hide.call_deferred()
 	if _mode == "duckhunt" and _hunters_ready():
 		_busy = true
 		_duck_hunt.call_deferred()
@@ -223,7 +238,7 @@ func _text() -> void:
 	var locale := TranslationServer.get_locale()
 	await _wait(3.0)
 	await shot("tiles")
-	for loc in ["EN", "ZHS", "ZHT"]:
+	for loc in ["EN", "ZHS", "ZHT", "ES", "ES_ES"]:
 		TranslationServer.set_locale(loc)
 		await _reveals(loc)
 		await _shouts(loc)
@@ -281,7 +296,7 @@ func _refusal() -> void:
 	# "roomfull" is the MP8RoomFull dialog (lobby_scene.gd), not a version case.
 	var cases := [["unreported", ""], ["same", mine], ["base", "v9.9.9+" + nm._mp8_tag_of(mine)],
 		["differ", nm._mp8_base_of(mine) + "+mp8-1.0"], ["roomfull", ""]]
-	for loc in ["EN", "ZHS", "ZHT"]:
+	for loc in ["EN", "ZHS", "ZHT", "ES", "ES_ES"]:
 		TranslationServer.set_locale(loc)
 		for c in cases:
 			nm._mp8_host_version = c[1]
@@ -307,7 +322,7 @@ func _gc_toasts() -> void:
 	var pads := []
 	for i in 16:
 		pads.append({"name": "Nintendo GameCube Controller", "guid": "x"})
-	for loc in ["EN", "ZHS", "ZHT"]:
+	for loc in ["EN", "ZHS", "ZHT", "ES", "ES_ES"]:
 		TranslationServer.set_locale(loc)
 		gc.show_toast(gc.style_toast(loc))
 		await _wait(0.3)
@@ -397,6 +412,7 @@ func _duck_hunt() -> void:
 	await _prompts()
 	await _mag_rate()
 	await _seat_list()
+	await _duck_names()
 	_done = true
 	say("DONE")
 
@@ -451,6 +467,37 @@ func _seat_list() -> void:
 	await shot("seats_in_tile")
 	for row in tile_rows:
 		row.queue_free()
+
+# The ducks' tile label at its longest: 6 ducks (8 players, 2 hunters) and 8, every name 7 letters (the name
+# screen's most), in EN and both Spanish, built as duck_hunt.gd builds it.
+func _duck_names() -> void:
+	var label: Label = null
+	for n in get_tree().root.find_children("*", "", true, false):
+		var labels = n.get("_mp8_labels")
+		if labels is Array and not labels.is_empty() and is_instance_valid(labels[0]):
+			label = labels[0]
+	if label == null:
+		say("no duck tile label")
+		return
+	_own_locale = true
+	var locale := TranslationServer.get_locale()
+	var kept := label.text
+	var names := ["BEATRIZ", "GABRIEL", "LEONARD", "MARCELA", "ANTONIO", "VALERIA", "CHARLIE", "JEREMIE"]
+	for loc in ["EN", "ES", "ES_ES"]:
+		TranslationServer.set_locale(loc)
+		var head: String = NetworkManager.mp8_text("Ducks · ", "鸭群 · ", "鴨群 · ", "Corredores · ", "Presas · ")
+		for count in [6, 8]:
+			label.text = head + " / ".join(names.slice(0, count))
+			await shot("ducknames_%d_%s" % [count, loc])
+			say("ducknames %d %s: %d lines, label %s, text %s" % [count, loc, label.get_line_count(), label.size, label.get_minimum_size()])
+			# Candidate: two even rows, the break between names.
+			var half: int = (count + 1) / 2
+			label.text = head + " / ".join(names.slice(0, half)) + "\n" + " / ".join(names.slice(half, count))
+			await shot("ducknames_%d_%s_even" % [count, loc])
+			say("ducknames %d %s even: %d lines" % [count, loc, label.get_line_count()])
+	label.text = kept
+	TranslationServer.set_locale(locale)
+	_own_locale = false
 
 func _mag_rate() -> void:
 	await shot("mag_today")
@@ -912,3 +959,507 @@ func _pan(index: int) -> void:
 	var sub: Node3D = _intro.get_parent().get_node("camera main parent/camera sub parent")
 	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(sub, "position", want, 0.8)
+
+# --- hide: which living players a slammed press hides ---
+
+const SLAM_Y := 1.355           # junk_platform_compactor.gd tweens the press here under its holder
+const FADE_TO := 0.7            # transparency at the shipped opacity 0.3
+const FADE_IN_AFTER := 0.6      # the slam's 0.1 s, then the build's 0.5 s delay
+const FADE_IN_TIME := 0.3
+var _hm: Node = null
+var _hide_rule := "body"
+var _hide_back := "r1"
+var _presses := {}              # press -> {slam, alpha, hid, empty_since, last, ever}
+var _drive_hold := false
+var _deck_of := {}              # player -> deck
+var _pix_n := 0
+var _clock := 0.0
+var _cover := {}                # deck -> [press deck, standing spots covered, the most covered spot, a clear spot]
+
+# Game time, so a Movie Maker take runs the candidate's fade at its speed.
+func _now() -> float:
+	return _clock
+
+func _hide() -> void:
+	var mg := _junk
+	_junk = null
+	_hm = mg
+	_hide_rule = _rack if _rack != "" else "body"
+	_hide_back = _tags if _tags != "" else "r1"
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	RenderingServer.frame_pre_draw.connect(_drive_fade)
+	# A client starts at the spawn, before the countdown.
+	await _wait(3.0 if multiplayer.is_server() else 6.0)
+	var cam := get_viewport().get_camera_3d()
+	say("camera %s fov %.1f, viewport %s, rule %s, back %s, seats %d, decks %d, radius %.1f" % [cam.global_position,
+		cam.fov, get_viewport().get_visible_rect().size, _hide_rule, _hide_back, PlayerManager.player_presences.size(),
+		mg.platforms.size(), mg.junk_handler.platform_radius])
+	var decks: Array = mg.platforms.duplicate()
+	decks.sort_custom(func(a, b): return a.global_position.distance_to(cam.global_position) < b.global_position.distance_to(cam.global_position))
+	for p in mg.players_node.get_children():
+		var best = null
+		for d in decks:
+			if best == null or _hdist(d, p) < _hdist(best, p):
+				best = d
+		_deck_of[p] = best
+	for d in decks:
+		var who = _owner_of(d)
+		say("deck %d at %s, %.1f from the camera: %s%s" % [mg.platforms.find(d), d.global_position,
+			d.global_position.distance_to(cam.global_position), _pname(who) if who else "nobody",
+			"" if who == null or _alive(who) else " (dead)"])
+	await _survey(decks, cam)
+	# The press that covers the most of a living player's deck, from the survey.
+	var pick_f = null
+	var target = null
+	var most := 0
+	for e in _cover:
+		var who = _owner_of(e)
+		var d = _cover[e][0]
+		if who != null and _alive(who) and _owner_of(d) != null and _cover[e][1] > most:
+			most = _cover[e][1]
+			pick_f = d
+			target = who
+	if pick_f == null:
+		say("FAIL no press covers a living player's deck")
+	else:
+		var c: Node = pick_f.compactor
+		var e = _deck_of[target]
+		say("staging: deck %d's press over %s's deck %d (%d standing spots)" % [mg.platforms.find(pick_f), _pname(target),
+			mg.platforms.find(e), most])
+		if OS.get_environment("MP8_HIDE_TAKE") != "":
+			await _take(pick_f, e)
+			_done = true
+			if GameManager.local_game:
+				get_tree().quit()
+			return
+		await shot("0_before")
+		_slam(pick_f)
+		await _wait(0.3)
+		await shot("1_slammed")
+		await _wait(1.2)
+		await shot("2_after")
+		await _measure(c, cam, "after")
+		for m in [["a_clear", _cover[e][3]], ["b_behind", _cover[e][2]]]:
+			if m[1] == null or not _alive(target):
+				say("%s: skipped" % m[0])
+				continue
+			await _hold(target, m[1], 1.0)
+			say("%s: %s at %s, covered by body %s, deck %s" % [m[0], _pname(target), m[1],
+				_names(_hidden(c, cam, "body")), _names(_hidden(c, cam, "deck"))])
+			await _pair(m[0], c, target)
+		# A back press over nobody: its own deck collapses with its player.
+		var back = null
+		for i in range(decks.size() - 1, -1, -1):
+			var d = decks[i]
+			if d.visible and d != e and d != pick_f and _owner_of(d) != null and _alive(_owner_of(d)) and not _cover_by(d):
+				back = d
+				break
+		if back != null:
+			_slam(back)
+			await _wait(1.5)
+			say("c_nobody: deck %d's press covers body %s, deck %s" % [mg.platforms.find(back),
+				_names(_hidden(back.compactor, cam, "body")), _names(_hidden(back.compactor, cam, "deck"))])
+			await _pair("c_nobody", back.compactor, null)
+		say("watching 6 s")
+		await _wait(6.0)
+		await shot("4_later")
+		if _alive(target):
+			var t0 := _now()
+			_slam(e)
+			for at in [0.15, 0.3, 0.45, 0.7, 0.9, 1.2, 1.5, 2.0]:
+				await _wait(maxf(0.0, at - (_now() - t0)))
+				await shot("5_dead_%03d" % int(at * 100))
+			await _wait(2.0)
+		else:
+			say("the target died before the staged death")
+	_log_presses(mg, "end")
+	for c in _presses:
+		say("press %s: transparency %.2f, hides %s" % [c.name, _presses[c]["alpha"], _names(_presses[c]["hid"])])
+	say("DONE")
+	_done = true
+	if GameManager.local_game:
+		get_tree().quit()
+
+# Each press lowered to its slam height in turn, its kill area off, for two physics frames: the decks and
+# standing bodies its collider covers from the camera. Nothing is drawn lowered (no shot is taken).
+func _survey(decks: Array, cam: Camera3D) -> void:
+	for d in decks:
+		if not d.visible or d.compactor == null:
+			continue
+		var c: Node = d.compactor
+		var y0: float = c.visual.position.y
+		c.area.monitoring = false
+		c.visual.position.y = SLAM_Y
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var bodies: Array = c.find_children("*", "StaticBody3D", true, false)
+		var space := cam.get_world_3d().direct_space_state
+		var parts: PackedStringArray = []
+		for e in decks:
+			if e == d:
+				continue
+			var who = _owner_of(e)
+			var dp := _deck_points(e)
+			var nd := _rays_blocked(space, cam.global_position, dp, bodies)
+			var nb := 0
+			var ns := 0
+			if who != null and _alive(who):
+				var bs := _body_samples(who)
+				ns = bs.size()
+				nb = _rays_blocked(space, cam.global_position, bs, bodies)
+			var spots := 0
+			var covered := 0
+			if nd > 0:
+				var r: float = _hm.junk_handler.platform_radius
+				for ring in [0.0, 0.3, 0.55, 0.8]:
+					for k in (1 if ring == 0.0 else 16):
+						var a := TAU * k / 16.0
+						var at: Vector3 = e.global_position + Vector3(sin(a) * r * ring, 0.0, cos(a) * r * ring)
+						spots += 1
+						if _rays_blocked(space, cam.global_position, [at + Vector3(0, 0.4, 0), at + Vector3(0, 1.0, 0), at + Vector3(0, 1.6, 0)], bodies) > 0:
+							covered += 1
+			if covered > 0 and covered > (_cover[e][1] if _cover.has(e) else 0):
+				_cover[e] = [d, covered, _spot(e, space, cam, bodies, true), _spot(e, space, cam, bodies, false)]
+			if nd > 0 or nb > 0:
+				parts.append("deck %d (%s) %d/%d, standing spots %d/%d, body now %d/%d" % [_hm.platforms.find(e),
+					_pname(who) if who else "nobody", nd, dp.size(), covered, spots, nb, ns])
+		say("survey: deck %d's press covers %s" % [_hm.platforms.find(d), "; ".join(parts) if not parts.is_empty() else "nothing"])
+		c.visual.position.y = y0
+		await get_tree().physics_frame
+		c.area.monitoring = true
+
+# For a recording: the press slams, fades over the player, and 2.5 s later the player's own deck collapses,
+# so the press turns solid again by the candidate's timing. Each step's drawn frame is logged.
+func _take(pick_f, e) -> void:
+	await _wait(1.0)
+	await shot("t_0_before")
+	_slam(pick_f)
+	await _wait(0.3)
+	await shot("t_1_slammed")
+	await _wait(1.5)
+	await shot("t_2_faded")
+	await _wait(0.7)
+	if _owner_of(e) == null or not _alive(_owner_of(e)):
+		say("FAIL the target died before the staged death")
+		return
+	_slam(e)
+	await _wait(3.0)
+	say("take end, frame %d" % Engine.get_process_frames())
+
+func _cover_by(d) -> bool:
+	for e in _cover:
+		if _cover[e][0] == d:
+			return true
+	return false
+
+# The deck spot most covered by the press (most of three rays blocked), or the one farthest from any
+# covered spot with none blocked.
+func _spot(e, space, cam: Camera3D, bodies: Array, covered: bool):
+	var r: float = _hm.junk_handler.platform_radius
+	var best = null
+	var best_n := 0 if covered else 99
+	for ring in [0.0, 0.3, 0.55, 0.8]:
+		for k in (1 if ring == 0.0 else 16):
+			var a := TAU * k / 16.0
+			var at: Vector3 = e.global_position + Vector3(sin(a) * r * ring, 0.0, cos(a) * r * ring)
+			var n := _rays_blocked(space, cam.global_position, [at + Vector3(0, 0.4, 0), at + Vector3(0, 1.0, 0), at + Vector3(0, 1.6, 0)], bodies)
+			if (covered and n > best_n) or (not covered and n == 0 and best == null):
+				best_n = n
+				best = at + Vector3(0, 0.1, 0)
+	if not covered:
+		# The clear spot farthest from the press's deck, so the body stands well out of its cover.
+		var far = null
+		for ring in [0.3, 0.55]:
+			for k in 16:
+				var a := TAU * k / 16.0
+				var at: Vector3 = e.global_position + Vector3(sin(a) * r * ring, 0.0, cos(a) * r * ring)
+				if _rays_blocked(space, cam.global_position, [at + Vector3(0, 0.4, 0), at + Vector3(0, 1.0, 0), at + Vector3(0, 1.6, 0)], bodies) == 0:
+					if far == null or at.distance_to(cam.global_position) > far.distance_to(cam.global_position):
+						far = at
+		if far != null:
+			best = far + Vector3(0, 0.1, 0)
+	return best
+
+func _hold(p, at: Vector3, secs: float) -> void:
+	var t1 := _now()
+	while _now() - t1 < secs:
+		await get_tree().physics_frame
+		if not _alive(p):
+			return
+		p.global_position = at
+		p.velocity = Vector3.ZERO
+
+# The same paused frame with the press solid and faded (the shipped 0.3 opacity), and the target's
+# covered pixels.
+func _pair(tag: String, c: Node, target) -> void:
+	_drive_hold = true
+	get_tree().paused = true
+	var geo := _press_geo(c)
+	var saved: Array = geo.map(func(g): return g.transparency)
+	for look in [["solid", 0.0], ["faded", FADE_TO]]:
+		for g in geo:
+			g.transparency = look[1]
+		var im := await _grab()
+		im.save_png(_dir.path_join("%s_%s.png" % [tag, look[0]]))
+		say("shot %s_%s" % [tag, look[0]])
+	for i in geo.size():
+		geo[i].transparency = saved[i]
+	get_tree().paused = false
+	_drive_hold = false
+	if target != null:
+		var cam := get_viewport().get_camera_3d()
+		await _pixel_test(c, cam, [target])
+
+func _slam(d) -> void:
+	_presses[d.compactor] = {"slam": _now(), "alpha": 0.0, "hid": [], "empty_since": -1.0, "last": _now(), "ever": false}
+	say("collapse deck %d (%s), frame %d" % [_hm.platforms.find(d), _pname(_owner_of(d)) if _owner_of(d) else "nobody",
+		Engine.get_process_frames()])
+	d.collapse_rpc.rpc()
+
+func _hdist(a: Node3D, b: Node3D) -> float:
+	return Vector2(a.global_position.x - b.global_position.x, a.global_position.z - b.global_position.z).length()
+
+func _owner_of(d):
+	for p in _deck_of:
+		if is_instance_valid(p) and _deck_of[p] == d:
+			return p
+	return null
+
+func _pname(p) -> String:
+	return p.player_presence.network_name if p.player_presence else str(p.name)
+
+func _names(ps: Array) -> String:
+	return "[" + ", ".join(ps.map(func(p): return _pname(p))) + "]"
+
+# Living on every peer: kill_rpc hides the visuals and moves the body to y -999; a fall keeps them shown.
+func _alive(p) -> bool:
+	return is_instance_valid(p) and p.visuals.visible and p.global_position.y > -50.0
+
+func _press_geo(c: Node) -> Array:
+	var out: Array = []
+	var geo: Array = c.find_children("*", "GeometryInstance3D", true, false)
+	geo.append(c)
+	for g in geo:
+		if not g is GPUParticles3D and g.layers != 0 and g.visible:
+			out.append(g)
+	return out
+
+func _rect_of(points: Array, cam: Camera3D) -> Rect2:
+	var r := Rect2()
+	var first := true
+	for w in points:
+		if cam.is_position_behind(w):
+			continue
+		var s := cam.unproject_position(w)
+		if first:
+			r = Rect2(s, Vector2.ZERO)
+			first = false
+		else:
+			r = r.expand(s)
+	return r
+
+func _corners(aabb: AABB, xf: Transform3D) -> Array:
+	var out: Array = []
+	for i in 8:
+		out.append(xf * aabb.get_endpoint(i))
+	return out
+
+func _body_points(p) -> Array:
+	var pts: Array = []
+	for g in p.visuals.find_children("*", "GeometryInstance3D", true, false):
+		if g.is_visible_in_tree():
+			pts.append_array(_corners(g.get_aabb(), g.global_transform))
+	return pts
+
+func _deck_points(d) -> Array:
+	var r: float = _hm.junk_handler.platform_radius
+	var c: Vector3 = d.global_position
+	var pts: Array = [c, c + Vector3(0, 3.0, 0)]
+	for k in 16:
+		var a := TAU * k / 16.0
+		for h in [0.0, 3.0]:
+			pts.append(c + Vector3(sin(a) * r, h, cos(a) * r))
+			if k % 2 == 0:
+				pts.append(c + Vector3(sin(a) * r * 0.5, h, cos(a) * r * 0.5))
+	return pts
+
+# Living players whose body or deck meets a press's screen rect: a superset of those it covers.
+func _hidden_rect(c: Node, cam: Camera3D, rule: String) -> Array:
+	var pieces: Array = []
+	for g in _press_geo(c):
+		pieces.append(_rect_of(_corners(g.get_aabb(), g.global_transform), cam))
+	var out: Array = []
+	for p in _deck_of:
+		if not _alive(p) or _deck_of[p].compactor == c:
+			continue
+		var r := _rect_of(_body_points(p) if rule == "body" else _deck_points(_deck_of[p]), cam)
+		for piece in pieces:
+			if piece.intersects(r):
+				out.append(p)
+				break
+	return out
+
+# Rays from the camera to points on each living player's body and deck, against the press's own collider.
+func _measure(c: Node, cam: Camera3D, tag: String) -> void:
+	await get_tree().physics_frame
+	var bodies: Array = c.find_children("*", "StaticBody3D", true, false)
+	var space := cam.get_world_3d().direct_space_state
+	var parts: PackedStringArray = []
+	for p in _deck_of:
+		if not _alive(p) or _deck_of[p].compactor == c:
+			continue
+		var body_pts := _body_samples(p)
+		var deck_pts := _deck_points(_deck_of[p])
+		var nb := _rays_blocked(space, cam.global_position, body_pts, bodies)
+		var nd := _rays_blocked(space, cam.global_position, deck_pts, bodies)
+		if nb > 0 or nd > 0:
+			parts.append("%s body %d/%d deck %d/%d" % [_pname(p), nb, body_pts.size(), nd, deck_pts.size()])
+	say("%s %s rays: %s; rects body %s deck %s" % [tag, c.name, ", ".join(parts) if not parts.is_empty() else "none",
+		_names(_hidden_rect(c, cam, "body")), _names(_hidden_rect(c, cam, "deck"))])
+
+# 15 points through the body's box, at five heights and three across.
+func _body_samples(p) -> Array:
+	var bp := _body_points(p)
+	if bp.is_empty():
+		return []
+	var aabb := AABB(bp[0], Vector3.ZERO)
+	for w in bp:
+		aabb = aabb.expand(w)
+	var out: Array = []
+	for fy in [0.1, 0.3, 0.5, 0.7, 0.9]:
+		for fx in [0.2, 0.5, 0.8]:
+			out.append(aabb.position + Vector3(aabb.size.x * fx, aabb.size.y * fy, aabb.size.z * 0.5))
+	return out
+
+# Living players the press's collider covers from the camera, even partly: any ray from the camera to a
+# point on the body (or the deck) that meets the press first.
+func _hidden(c: Node, cam: Camera3D, rule: String) -> Array:
+	var bodies: Array = c.find_children("*", "StaticBody3D", true, false)
+	var space := cam.get_world_3d().direct_space_state
+	var out: Array = []
+	for p in _hidden_rect(c, cam, rule):
+		var pts: Array = _body_samples(p) if rule == "body" else _deck_points(_deck_of[p])
+		if _rays_blocked(space, cam.global_position, pts, bodies) > 0:
+			out.append(p)
+	return out
+
+func _rays_blocked(space: PhysicsDirectSpaceState3D, from: Vector3, pts: Array, bodies: Array) -> int:
+	var n := 0
+	for to in pts:
+		var q := PhysicsRayQueryParameters3D.create(from, to)
+		var excl: Array[RID] = []
+		for i in 8:
+			q.exclude = excl
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				break
+			if hit.collider in bodies:
+				n += 1
+				break
+			excl.append(hit.rid)
+	return n
+
+# Paused, three frames per player: the press hidden, then the player hidden too, then the press solid.
+# The player's pixels are those the second frame changes; the hidden ones, those the press's frame changes.
+func _pixel_test(c: Node, cam: Camera3D, players: Array) -> void:
+	_drive_hold = true
+	get_tree().paused = true
+	var geo := _press_geo(c)
+	var saved: Array = geo.map(func(g): return g.transparency)
+	for p in players:
+		if not _alive(p):
+			say("pixels %s: dead before the test" % _pname(p))
+			continue
+		var r := _rect_of(_body_points(p), cam).grow(4)
+		for g in geo:
+			g.visible = false
+		var a := await _grab()
+		p.visuals.visible = false
+		var b := await _grab()
+		p.visuals.visible = true
+		for g in geo:
+			g.visible = true
+			g.transparency = 0.0
+		var cc := await _grab()
+		_pix_n += 1
+		for pair in [["a", a], ["b", b], ["c", cc]]:
+			pair[1].save_png(_dir.path_join("pix%d_%s_%s.png" % [_pix_n, _pname(p), pair[0]]))
+		var px := 0
+		var hid := 0
+		for y in range(maxi(0, int(r.position.y)), mini(a.get_height(), int(r.end.y))):
+			for x in range(maxi(0, int(r.position.x)), mini(a.get_width(), int(r.end.x))):
+				var ca := a.get_pixel(x, y)
+				if _differs(ca, b.get_pixel(x, y)):
+					px += 1
+					if _differs(ca, cc.get_pixel(x, y)):
+						hid += 1
+		say("pixels %s behind %s: %d of %d hidden (%.0f%%), rect %s" % [_pname(p), c.name, hid, px,
+			100.0 * hid / maxf(1.0, px), r])
+	for i in geo.size():
+		geo[i].transparency = saved[i]
+	get_tree().paused = false
+	_drive_hold = false
+
+func _differs(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > 0.06
+
+func _grab() -> Image:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	return get_viewport().get_texture().get_image()
+
+# Each slammed press's transparency by the candidate rule, set just before the frame is drawn, after the
+# build's own fade tween has run.
+func _drive_fade() -> void:
+	if _drive_hold or not is_instance_valid(_hm):
+		return
+	var cam := get_viewport().get_camera_3d()
+	var now := _now()
+	for c in _presses:
+		if not is_instance_valid(c):
+			continue
+		var st: Dictionary = _presses[c]
+		var dt: float = now - st["last"]
+		st["last"] = now
+		var was: float = st["alpha"]
+		var on: bool = now - st["slam"] >= FADE_IN_AFTER
+		if on and now >= st.get("next", 0.0) and _hide_rule != "build":
+			st["next"] = now + 0.1
+			for rule in ["body", "deck"]:
+				var h := _hidden(c, cam, rule)
+				if _names(h) != _names(st.get(rule, [])):
+					say("t+%.2f %s covers %s by %s" % [now - st["slam"], c.name, _names(h), rule])
+				st[rule] = h
+		var hid: Array = st.get("deck" if _hide_rule == "deck" else "body", []) if on else []
+		if _hide_rule == "build":
+			# The build fades by its own rule: only read it.
+			var geo := _press_geo(c)
+			var now_t: float = geo[0].transparency if not geo.is_empty() else 0.0
+			var end_t := -1.0
+			if now_t <= 0.001:
+				end_t = 0.0
+			elif now_t >= FADE_TO - 0.001:
+				end_t = FADE_TO
+			if end_t >= 0.0 and end_t != st["alpha"]:
+				say("t+%.2f %s transparency %.2f (the build), frame %d" % [now - st["slam"], c.name, end_t, Engine.get_process_frames()])
+				st["alpha"] = end_t
+			continue
+		var want: float = 0.0
+		if on and (_hide_rule == "all" or not hid.is_empty()):
+			want = FADE_TO
+			st["empty_since"] = -1.0
+			st["ever"] = true
+		elif st["ever"] and st["empty_since"] < 0.0:
+			st["empty_since"] = now
+		st["hid"] = hid
+		var rate: float = FADE_TO / FADE_IN_TIME
+		if want < st["alpha"]:
+			rate = FADE_TO / (1.0 if _hide_back == "r3" else 0.3)
+			if _hide_back == "r2" and now - st["empty_since"] < 0.5:
+				rate = 0.0
+		st["alpha"] = move_toward(st["alpha"], want, rate * dt)
+		if (was == 0.0) != (st["alpha"] == 0.0) or (was == FADE_TO) != (st["alpha"] == FADE_TO):
+			say("t+%.2f %s transparency %.2f, frame %d" % [now - st["slam"], c.name, st["alpha"], Engine.get_process_frames()])
+		for g in _press_geo(c):
+			g.transparency = st["alpha"]

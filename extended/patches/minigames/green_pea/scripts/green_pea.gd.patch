@@ -1,21 +1,28 @@
 diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scripts/green_pea.gd
 --- a/minigames/green_pea/scripts/green_pea.gd
 +++ b/minigames/green_pea/scripts/green_pea.gd
-@@ -35,9 +35,28 @@ var ach_timer: float = 0.0
+@@ -35,9 +35,35 @@ var ach_timer: float = 0.0
  var ach_duration: float = 20.0
  var ach_active: bool = false
  
 +
-+# [MP8] 8 seats: the 4 stock seats stay where they are, and each side gets 2 more at these z.
-+# The table cannot be lengthened (+z runs into the camera, -z into the coach's chair), and moving
-+# the stock seats would break the coach's per-seat aim animations. The +0.28 chairs overlap their neighbours.
++# [MP8] 8 seats: each side gets 2 more at these z. From 5 players every place is spread evenly from MP8_ROW_FRONT
++# to MP8_ROW_BACK (_mp8_space_rows), so a hand at rest clears the neighbour's knees and a fallen head the next plate,
++# the right side keeping the game's stagger; the coach turns every aim onto its head. At 1-4 the game's seats stay.
++# The table cannot be lengthened: +z runs into the camera, -z into the coach's chair.
 +const MP8_NEW_SEAT_Z: Array[float] = [0.28, -2.15]
++const MP8_ROW_FRONT: float = 1.6
++const MP8_ROW_BACK: float = -2.45
++# At 5 the coach takes the game's instant shot at a player still leaning into the plate, and from the -2.45
++# back row his gun ends behind that head; the 6-place rows stop where his reach still clears it.
++const MP8_ROW_BACK_SIX: float = -2.15
 +
 +# network_manager reads this with `Object.get()` and then leaves our spawn container alone: its generic
 +# filler would put new seats at midpoints, in the middle of the table.
 +var mp8_owns_spawns: bool = true
 +
 +var _mp8_seat_z: Array[float] = []      # seat index -> that seat's world z
++var _mp8_game_z: Array[float] = []      # the game's 4 seats' own z, where their aims were authored
 +
 +# [MP8] Order in which the coach shot players; the stock game keeps none, and the rank scores need it.
 +var _mp8_dead_order: Array[int] = []
@@ -30,7 +37,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	camera.current = true
  
  	if multiplayer.is_server():
-@@ -113,12 +132,292 @@ func spawn_players():
+@@ -113,12 +139,358 @@ func spawn_players():
  	coach_handler.set_players(player_characters)
  
  
@@ -55,6 +62,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +	_mp8_seat_z.clear()
 +	for i in base:
 +		_mp8_seat_z.append(player_spawn_positions.get_child(i).position.z)
++	_mp8_game_z = _mp8_seat_z.duplicate()
 +
 +	# One stock marker per side is the template: its x, y and facing, a new z.
 +	var left_src: Node3D = null
@@ -83,6 +91,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +
 +	_mp8_add_chairs(left_src, right_src)
 +	_mp8_extend_decals(base)
++	_mp8_space_rows(base)
 +	_mp8_map_animations(base)
 +	_mp8_clear_table_cans()
 +
@@ -154,6 +163,70 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +	print("[MP8] Table Manners: decal groups %d -> %d" % [base, arr.size()])
 +
 +
++# [MP8] From 5 players the table has 6 places, 3 a side, and from 7 all 8, 4 a side; each side's places from
++# MP8_ROW_FRONT to MP8_ROW_BACK (MP8_ROW_BACK_SIX at 6 places) at even steps. The game seats players on the markers in order and alternates the
++# sides, so place i goes to row i / 2, left when even: at 5 and 7 the last place, the right back, stays empty,
++# as the game's at 3. Each place's marker, chair and decal group move together; the unused places' chairs go.
++func _mp8_space_rows(base: int) -> void :
++
++	var n: int = mini(PlayerManager.player_presences.size(), _mp8_seat_z.size())
++	if n <= base:
++		return
++	var places: int = 6 if n <= 6 else _mp8_seat_z.size()
++	var rows: int = floori(places / 2.0)
++	var back: float = MP8_ROW_BACK_SIX if places == 6 else MP8_ROW_BACK
++
++	var chairs: Array = []
++	var walls := get_node_or_null("pea dinner scene4/walls")
++	if walls != null:
++		for c in walls.get_children():
++			if c is Node3D and (String(c.name).begins_with("chair player") or String(c.name).begins_with("MP8Chair")):
++				chairs.append(c)
++	var coach = coach_handler.coach if coach_handler != null else null
++	var decals: Array = coach.decals_by_seat_index if coach != null and coach.decals_by_seat_index != null else []
++
++	# Every place's own chair first, by where the place stood, then the moves.
++	var own: Array = []
++	for i in places:
++		var side: float = signf(player_spawn_positions.get_child(i).position.x)
++		var chair: Node3D = null
++		for c: Node3D in chairs:
++			if signf(c.position.x) == side and (chair == null or absf(c.position.z - _mp8_seat_z[i]) < absf(chair.position.z - _mp8_seat_z[i])):
++				chair = c
++		chairs.erase(chair)
++		own.append(chair)
++
++	# The game's right-hand seats stand further down the table than its left ones. A plate sits to its player's
++	# side, so on the facing sides it shifts opposite ways, and that stagger is what lines the plates up across.
++	var left_z: float = 0.0
++	var right_z: float = 0.0
++	for i in base:
++		if player_spawn_positions.get_child(i).position.x > 0.0:
++			right_z += _mp8_game_z[i]
++		else:
++			left_z += _mp8_game_z[i]
++	var stagger: float = (right_z - left_z) / (base / 2.0)
++
++	for i in places:
++		var z: float = MP8_ROW_FRONT - floori(i / 2.0) * (MP8_ROW_FRONT - back) / float(rows - 1)
++		if player_spawn_positions.get_child(i).position.x > 0.0:
++			z += stagger
++		var dz: float = z - _mp8_seat_z[i]
++		if own[i] != null:
++			own[i].position.z += dz
++		if i < decals.size() and decals[i] != null and is_instance_valid(decals[i]):
++			decals[i].position.z += dz
++		player_spawn_positions.get_child(i).position.z = z
++		_mp8_seat_z[i] = z
++
++	for c: Node3D in chairs:
++		if String(c.name).begins_with("MP8Chair"):
++			c.queue_free()
++	if coach != null:
++		coach.mp8_seats_moved = true
++	print("[MP8] Table Manners: %d players at %d places, %d a side from z %.2f to %.2f, the right side %+.3f" % [n, places, rows, MP8_ROW_FRONT, back, stagger])
++
++
 +# A new seat borrows the animation of the nearest same-side stock seat: only
 +# `coach_shoot_position_0..3` exist.
 +func _mp8_map_animations(base: int) -> void :
@@ -171,7 +244,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +			continue
 +		var v: int = _mp8_nearest_vanilla(i, base)
 +		table.append(v)
-+		desc.append("seat%d->anim%d(off %.2f m)" % [i, v, absf(_mp8_seat_z[i] - _mp8_seat_z[v])])
++		desc.append("seat%d->anim%d(off %.2f m)" % [i, v, absf(_mp8_seat_z[i] - _mp8_game_z[v])])
 +
 +	coach.mp8_anim_by_seat = table
 +	print("[MP8] Table Manners: animation map %s" % " ".join(desc))
@@ -270,7 +343,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +	return n
 +
 +
-+# The stock seat on the same side (same sign of x) with the nearest z.
++# The stock seat on the same side (same sign of x) whose own place, where its aim was authored, is nearest.
 +func _mp8_nearest_vanilla(seat: int, base: int) -> int :
 +
 +	var mine: Node3D = player_spawn_positions.get_child(seat)
@@ -281,7 +354,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +		var vm: Node3D = player_spawn_positions.get_child(v)
 +		if signf(vm.position.x) != signf(mine.position.x):
 +			continue
-+		var d: float = absf(vm.position.z - mine.position.z)
++		var d: float = absf(_mp8_game_z[v] - _mp8_seat_z[seat])
 +		if d < best_d:
 +			best_d = d
 +			best = v
@@ -323,7 +396,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	if finished:
  		return
  
-@@ -152,6 +451,9 @@ func remove_player_rpc(_network_id: int):
+@@ -152,6 +524,9 @@ func remove_player_rpc(_network_id: int):
  
  
  func player_disconnected(_network_id: int):
@@ -333,7 +406,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	super.player_disconnected(_network_id)
  
  	if not multiplayer.is_server():
-@@ -162,10 +464,37 @@ func player_disconnected(_network_id: int):
+@@ -162,10 +537,37 @@ func player_disconnected(_network_id: int):
  	await get_tree().create_timer(1.0).timeout
  
  	if multiplayer.is_server():
@@ -371,7 +444,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	if player_characters.has(_network_id):
  		if ach_active:
  			player_characters[_network_id].trigger_achievement_rpc.rpc()
-@@ -185,6 +514,21 @@ func _on_player_finished(_network_id: int):
+@@ -185,6 +587,21 @@ func _on_player_finished(_network_id: int):
  
  func _on_player_died(_network_id: int):
  
@@ -393,7 +466,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	if active_players.has(_network_id):
  		active_players.erase(_network_id)
  
-@@ -192,6 +536,18 @@ func _on_player_died(_network_id: int):
+@@ -192,6 +609,18 @@ func _on_player_died(_network_id: int):
  
  func _on_player_halfway(_network_id: int):
  

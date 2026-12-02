@@ -149,8 +149,10 @@ func _run() -> void:
 	p.change_glasses(1)
 	ok("maska blocks glasses", p.get_assigned_glasses() == "none", p.get_assigned_glasses())
 	ok("row dimmed while blocked", p.glasses_row.modulate.a < 1.0, p.glasses_row.modulate.a)
+	ok("up and down skip the blocked row", not c.active_elements.has(p.glasses_picker_element) and c.active_elements[1] == c.color_picker_element, c.active_elements.map(func(e): return str(c.get_path_to(e))))
 	c.change_hat(1)
 	await frames(1)
+	ok("the row back after the hat row once the hat allows glasses", c.active_elements.find(p.glasses_picker_element) == c.active_elements.find(c.hat_picker_element) + 1, c.active_elements.map(func(e): return str(c.get_path_to(e))))
 	p.change_glasses(1)
 	ok("glasses allowed with next hat", p.get_assigned_glasses() == "sunglasses", [c.customization_assigner.get_assigned_hat(), p.get_assigned_glasses()])
 
@@ -191,6 +193,7 @@ func _run() -> void:
 
 	await _lobby_buttons()
 	await _rejoin_seat_0()
+	await _bots_screen()
 	await _options_page()
 	finish()
 
@@ -240,6 +243,276 @@ func _rejoin_seat_0() -> void:
 		ok("a bot in the freed seat 0 comes first in the game", not order.is_empty() and order[0] == bot, order)
 	await _empty_seats(lobby)
 	PlayerManager.reset()
+
+# --- Offline Bots' BOTS screen ---------------------------------------------------------
+# Offline Bots adds it to the root as a CanvasLayer; with it open the lobby is held, seat 0's pad
+# drives it (its B closes it), the countdown waits, and the lobby takes it along when it leaves.
+
+const BOTS_HOST := 110
+const BOTS_OTHER := 111
+const BOTS_CONFIG := "user://offline_bots_config.json"
+const UI_DIRS := [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]
+
+func _bots_panel() -> Node:
+	var brain := get_tree().root.get_node_or_null("OfflineBotsBrain")
+	for n in get_tree().root.get_children():
+		if brain != null and n is CanvasLayer and n.get("mod") == brain:
+			return n
+	return null
+
+# A pad's press and release as the GUI gets it (buttons fire on release).
+func _gui_press(device: int, button: int) -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.device = device
+		e.button_index = button
+		e.pressed = down
+		e.pressure = 1.0 if down else 0.0
+		get_viewport().push_input(e)
+		await frames(1)
+	await frames(1)
+
+# The screen's button whose press calls <method> on it.
+func _calls(panel: Node, method: String) -> Button:
+	for b in panel.find_children("*", "Button", true, false):
+		if (b as Button).pressed.get_connections().any(func(c): return c["callable"].get_method() == method):
+			return b
+	return null
+
+func _focus_in(panel: Node) -> bool:
+	var f := get_viewport().gui_get_focus_owner()
+	return f != null and is_instance_valid(panel) and panel.is_ancestor_of(f)
+
+func _bots_screen() -> void:
+	say("step: Offline Bots' BOTS screen")
+	var brain = get_tree().root.get_node_or_null("OfflineBotsBrain")
+	if brain == null:
+		say("INFO no Offline Bots: the BOTS screen rows are skipped")
+		return
+	var config_had := FileAccess.file_exists(BOTS_CONFIG)
+	var config: PackedByteArray = FileAccess.get_file_as_bytes(BOTS_CONFIG) if config_had else PackedByteArray()
+	var kept_count: int = brain.bot_count
+	var kept_diff: int = brain.difficulty
+	PlayerManager.reset()
+	get_tree().change_scene_to_file("res://scenes/local_lobby/local_lobby.tscn")
+	await frames(30)
+	await get_tree().create_timer(1.0).timeout
+	var lobby = get_tree().current_scene
+	var helpers: Array = lobby.get_children().filter(func(n): return String(n.name).begins_with("CouchLobbyBotsScreen"))
+	ok("one BOTS screen helper per lobby", helpers.size() == 1, helpers.size())
+	var bots_button: Button = lobby.leave_button.get_parent().get_node_or_null("OB_LocalBotsButton")
+	ok("Offline Bots' BOTS button beside LEAVE", bots_button != null)
+	if helpers.size() != 1 or bots_button == null:
+		return
+	var S: GDScript = helpers[0].get_script()
+	ok("its close is B: a GameCube pad's own, else action_2", S.close_action(&"") == &"action_2" and S.close_action(&"action_3") == &"action_3")
+	ok("its pad: seat 0's, else the menu pad", S.back_device({0: {"device": 5, "is_joystick": true}}, 9) == 5 and S.back_device({0: {"device": -1, "is_joystick": false}}, 9) == 9 and S.back_device({}, -1) == -1)
+
+	var gcs: Dictionary = _loader.registry("gamecube_support")
+	var menu0 = gcs.get("menu_pad")
+	gcs["menu_pad"] = -1
+	var controls: Array = lobby.local_lobby_player_controls
+	lobby.join(BOTS_HOST, true)
+	lobby.join(BOTS_OTHER, true)
+	await frames(4)
+	for d in [BOTS_HOST, BOTS_OTHER]:
+		MultiplayerInput._create_actions_for_device(d)
+	controls[0]._on_name_confirmed("BH")
+	controls[1]._on_name_confirmed("BO")
+	await frames(3)
+	var seats0: int = lobby.player_data.size()
+
+	say("step: the BOTS screen opened by seat 0's A")
+	bots_button.grab_focus()
+	await frames(1)
+	await _gui_press(BOTS_HOST, JOY_BUTTON_A)
+	await frames(2)
+	var panel := _bots_panel()
+	ok("seat 0's A on BOTS opens the screen", panel != null)
+	if panel == null:
+		gcs["menu_pad"] = menu0
+		return
+	var buttons: Array = panel.find_children("*", "Button", true, false)
+	var count_open: int = panel._count
+	var first: Button = S.cancel_button(panel)
+	ok("the screen has the focus, on CANCEL", first != null and get_viewport().gui_get_focus_owner() == first, get_viewport().gui_get_focus_owner())
+	var looks: Array = buttons.map(func(b): return b.get_theme_stylebox("focus"))
+	ok("every button on it has the 4 px outline when focused", looks.all(func(x): return x is StyleBoxFlat and x.border_width_top == 4 and x.border_color == S.FOCUS_BORDER), looks.size())
+	var escapes := []
+	var seen := {first: true}
+	var todo := [first]
+	while not todo.is_empty():
+		var b: Button = todo.pop_back()
+		for dir in UI_DIRS:
+			b.grab_focus()
+			await frames(1)
+			await _gui_press(BOTS_HOST, dir)
+			var f := get_viewport().gui_get_focus_owner()
+			if not _focus_in(panel):
+				escapes.append([b.text, dir, f])
+			elif not seen.has(f):
+				seen[f] = true
+				todo.append(f)
+	ok("seat 0's D-pad never leaves the screen", escapes.is_empty(), escapes)
+	var unseen: Array = buttons.filter(func(b): return not b.disabled and not seen.has(b)).map(func(b): return b.text)
+	ok("seat 0's D-pad reaches every enabled button on it", unseen.is_empty(), unseen)
+
+	var dn: Button = panel.get("_dn")
+	var up: Button = panel.get("_up")
+	panel._count = 1
+	panel._refresh()
+	dn.grab_focus()
+	await frames(2)
+	await _gui_press(BOTS_HOST, JOY_BUTTON_DPAD_RIGHT)
+	var right_of_dn := get_viewport().gui_get_focus_owner()
+	await _gui_press(BOTS_HOST, JOY_BUTTON_DPAD_LEFT)
+	ok("right from - is +, and left from + is -", right_of_dn == up and get_viewport().gui_get_focus_owner() == dn, [right_of_dn, get_viewport().gui_get_focus_owner()])
+	panel._count = panel.mod.max_bots()
+	panel._refresh()
+	dn.grab_focus()
+	await frames(2)
+	await _gui_press(BOTS_HOST, JOY_BUTTON_DPAD_RIGHT)
+	ok("with + greyed out, right from - doesn't land on it", get_viewport().gui_get_focus_owner() != up, get_viewport().gui_get_focus_owner())
+	panel._count = count_open
+	panel._refresh()
+	first.grab_focus()
+	await frames(1)
+	var count0: int = panel._count
+	await _gui_press(BOTS_OTHER, JOY_BUTTON_DPAD_RIGHT)
+	await _gui_press(BOTS_OTHER, JOY_BUTTON_A)
+	ok("another seat's pad moves and presses nothing on it", get_viewport().gui_get_focus_owner() == first and panel._count == count0 and is_instance_valid(panel), [get_viewport().gui_get_focus_owner(), panel._count, count0])
+
+	say("step: the lobby held behind it")
+	for i in 2:
+		controls[i].active_element.self_modulate.a = 0.5
+		controls[i].active_element = controls[i].ready_element
+	await _tap(BOTS_OTHER, JOY_BUTTON_A)
+	ok("another seat's A on its ready row readies nobody", not lobby.players_ready.values().has(true) and not lobby.counting, lobby.players_ready)
+	controls[1].set_player_ready(true)
+	await frames(2)
+	await _tap(BOTS_OTHER, JOY_BUTTON_B)
+	ok("another seat's B unreadies nothing, opens no name screen, closes nothing", controls[1].is_ready and controls[1].active and not controls[1].name_entry_selector.active and is_instance_valid(panel) and panel.is_inside_tree(), [controls[1].is_ready, controls[1].name_entry_selector.active])
+	controls[1].set_player_ready(false)
+	await frames(2)
+	controls[1].active_element.self_modulate.a = 0.5
+	controls[1].active_element = controls[1].hat_picker_element
+	var hat0 = controls[1].customization_assigner.get_assigned_hat()
+	controls[1].button_cooldown_timer = 0.0
+	await _tap(BOTS_OTHER, JOY_BUTTON_DPAD_RIGHT)
+	ok("an outfit row is held", controls[1].customization_assigner.get_assigned_hat() == hat0, [hat0, controls[1].customization_assigner.get_assigned_hat()])
+	# The game joins only connected pads, which a headless run has none of: the gate is what's checked.
+	ok("joins and Start-leave held: the lobby's control off while it's open", not lobby.can_control and lobby.player_data.size() == seats0, [lobby.can_control, lobby.player_data.keys()])
+
+	say("step: B closes it")
+	await _tap(BOTS_HOST, JOY_BUTTON_B)
+	await frames(3)
+	ok("seat 0's B closes the screen, its count not applied", _bots_panel() == null and lobby.player_data.size() == seats0, [_bots_panel(), lobby.player_data.keys()])
+	ok("and reaches nothing behind it: seat 0 on its outfit, not on the name screen", controls[0].active and controls[0].can_control and not controls[0].name_entry_selector.active, [controls[0].active, controls[0].can_control, controls[0].name_entry_selector.active])
+	ok("the lobby is let go", lobby.can_control and controls[1].can_control)
+	ok("the focus back on BOTS", get_viewport().gui_get_focus_owner() == bots_button, get_viewport().gui_get_focus_owner())
+	ok("the seats know BOTS has the focus, as they know the game's own buttons", controls[0].main_button_focused == bots_button, controls[0].main_button_focused)
+	await _tap(BOTS_HOST, JOY_BUTTON_DPAD_UP)
+	ok("seat 0 up from BOTS: BOTS let go, back on the checkmark", not bots_button.has_focus() and controls[0].active_element == controls[0].ready_element, [bots_button.has_focus(), controls[0].main_button_focused])
+	bots_button.grab_focus()
+	await frames(1)
+	await _gui_press(BOTS_HOST, JOY_BUTTON_DPAD_LEFT)
+	ok("left from BOTS is LEAVE", lobby.leave_button.has_focus(), get_viewport().gui_get_focus_owner())
+	lobby.leave_button.release_focus()
+	controls[0].main_button_focused = null
+
+	say("step: a GameCube pad's B")
+	var had_back: bool = gcs.has("name_back")
+	var back0 = gcs.get("name_back")
+	gcs["name_back"] = func(d: int) -> StringName: return &"action_3" if d == BOTS_HOST else &""
+	brain._open_local_bot_panel()
+	await frames(2)
+	await _tap(BOTS_HOST, JOY_BUTTON_B)
+	var stayed: bool = _bots_panel() != null
+	await _tap(BOTS_HOST, JOY_BUTTON_X)
+	await frames(3)
+	ok("a GameCube seat 0 closes it with its own B, not the other pads' B", stayed and _bots_panel() == null, stayed)
+	if had_back:
+		gcs["name_back"] = back0
+	else:
+		gcs.erase("name_back")
+
+	say("step: the countdown waits")
+	for i in 2:
+		controls[i].set_player_ready(true)
+	await frames(3)
+	var was_counting: bool = lobby.counting
+	brain._open_local_bot_panel()
+	await frames(2)
+	var stopped: bool = not lobby.counting
+	await get_tree().create_timer(1.0).timeout
+	ok("open during the countdown: it stops, nobody unready", was_counting and stopped and not lobby.counting and not lobby.players_ready.values().has(false), [was_counting, stopped, lobby.counting, lobby.players_ready])
+	_bots_panel()._close()
+	await frames(4)
+	ok("closed: it counts again from 5", lobby.counting and lobby.countdown_progress > 4.5, [lobby.counting, lobby.countdown_progress])
+	for i in 2:
+		controls[i].set_player_ready(false)
+	await frames(3)
+
+	say("step: SAVE")
+	bots_button.grab_focus()
+	await frames(1)
+	await _gui_press(BOTS_HOST, JOY_BUTTON_A)
+	await frames(2)
+	panel = _bots_panel()
+	var save: Button = _calls(panel, "_save") if panel != null else null
+	var plus = panel.get("_up") if panel != null else null
+	if save == null or plus == null:
+		ok("SAVE and + found on the screen", false)
+	else:
+		panel._count = 0
+		panel._refresh()
+		plus.grab_focus()
+		await frames(1)
+		await _gui_press(BOTS_HOST, JOY_BUTTON_A)
+		save.grab_focus()
+		await frames(1)
+		await _gui_press(BOTS_HOST, JOY_BUTTON_A)
+		await frames(3)
+		var bots: Array = lobby.player_data.values().filter(func(v): return v.get("is_bot", false))
+		ok("seat 0's A on + then SAVE: one bot seated, the screen closed", bots.size() == 1 and _bots_panel() == null, [bots.size(), _bots_panel()])
+		ok("and the lobby let go", lobby.can_control and controls[0].can_control)
+		brain.apply_bot_config(0, kept_diff)
+		await frames(2)
+
+	say("step: over the game's Playlist panel")
+	lobby.playlist_button.pressed.emit()
+	await frames(3)
+	brain._open_local_bot_panel()
+	await frames(2)
+	if _bots_panel() != null:
+		_bots_panel()._close()
+	await frames(4)
+	ok("closed over the Playlist panel: the lobby stays held, as the Playlist holds it", not lobby.can_control, lobby.can_control)
+	lobby.playlist_handler.back_pressed.emit(null)
+	await frames(3)
+	ok("and let go when the Playlist closes", lobby.can_control)
+
+	say("step: the lobby leaves with it open")
+	brain._open_local_bot_panel()
+	await frames(2)
+	lobby.leave_button.pressed.emit()
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < 5000 and is_instance_valid(lobby) and lobby.is_inside_tree():
+		await frames(1)
+	await frames(3)
+	ok("the lobby gone, no BOTS screen left under the root", not (is_instance_valid(lobby) and lobby.is_inside_tree()) and _bots_panel() == null, _bots_panel())
+
+	gcs["menu_pad"] = menu0
+	brain.bot_count = kept_count
+	brain.difficulty = kept_diff
+	if config_had:
+		var f := FileAccess.open(BOTS_CONFIG, FileAccess.WRITE)
+		f.store_buffer(config)
+		f.close()
+	elif FileAccess.file_exists(BOTS_CONFIG):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(BOTS_CONFIG))
+	for d in [BOTS_HOST, BOTS_OTHER]:
+		MultiplayerInput._delete_actions_for_device(d)
 
 # --- lobby buttons ----------------------------------------------------------------
 
@@ -828,6 +1101,7 @@ func _name_list(lobby) -> void:
 	var P: GDScript = load(_mod_dir("couch_lobby").path_join("name_panel.gd"))
 	ok("next_row skips names in use and stops at the ends", P.next_row(["", "A", "B", "C"], ["B"], 1, 1) == 3 and P.next_row(["", "A", "B"], ["B"], 1, 1) == 1 and P.next_row(["", "A"], ["A"], 1, -1) == 0 and P.next_row(["", "A"], [], 0, -1) == 0)
 	ok("first_row opens centred on the highlight", P.first_row(12, 0) == 0 and P.first_row(12, 7) == 5 and P.first_row(12, 11) == 7 and P.first_row(3, 2) == 0)
+	ok("list_items puts the names in use after the rest, each in saved order", P.list_items(["A", "B", "C", "D"], ["C", "A"]) == ["", "B", "D", "A", "C"] and P.list_items(["A"], []) == ["", "A"], P.list_items(["A", "B", "C", "D"], ["C", "A"]))
 	ok("kept_in_view scrolls only at the edges", P.kept_in_view(0, 3, 12) == 0 and P.kept_in_view(0, 4, 12) == 0 and P.kept_in_view(0, 5, 12) == 1 and P.kept_in_view(5, 4, 12) == 4 and P.kept_in_view(9, 11, 12) == 7)
 	var kept_names: Array = store.names.duplicate()
 	var kept_persist: bool = store.persist
@@ -892,16 +1166,33 @@ func _name_list(lobby) -> void:
 	await frames(4)
 	var c2 = controls[1]
 	var p2 = c2.get_node("CouchLobbyNamePanel")
+	ok("a join onto a name in use lists it after the free ones, on the pencil", p2._lit == 0 and p2._items == P.list_items(store.names, ["CCC"]) and p2._items.back() == "CCC", p2._items)
 	await _tap(dev2, 12, 1)
 	ok("a name another seat uses is skipped", store.names[0] == "CCC" and p2._items[p2._lit] == store.names[1], [store.names, p2._lit])
+	for i in p2._items.size():
+		await _tap(dev2, 12, 1)
+	ok("down stops at the last free name", p2._items[p2._lit] == p2._items[-2] and p2._items.back() == "CCC", [p2._lit, p2._items])
 	var rows: Array = list.call(c2).get_children().filter(func(r): return r is Button) if list.call(c2) else []
 	var taken: Array = rows.filter(func(r): return r.text == "CCC")
-	ok("and shown dimmed", taken.size() == 1 and taken[0].self_modulate.a < 0.5 and taken[0].disabled, taken.map(func(r): return r.self_modulate.a))
+	ok("the name in use below it shows there, dimmed", taken.size() == 1 and taken[0].self_modulate.a < 0.5 and taken[0].disabled, taken.map(func(r): return r.self_modulate.a))
 	ok("a pad player's rows take no mouse", not rows.is_empty() and rows.all(func(r): return r.mouse_filter == Control.MOUSE_FILTER_IGNORE))
 	if list.call(c2) and controls.size() > 2:
 		var r0: Rect2 = list.call(c2).get_global_rect()
 		var r1: Rect2 = controls[2].name_entry_selector.get_global_rect()
 		ok("the list stays clear of the next seat's name box", not r0.intersects(r1), [r0, r1])
+	# A name set directly changes no saved list, and a leave sends no signal: the open list follows both.
+	var dev3 := dev + 2
+	MultiplayerInput._create_actions_for_device(dev3)
+	lobby.join(dev3, true)
+	await frames(4)
+	var lit2: String = p2._items[p2._lit]
+	controls[2]._on_name_confirmed("AAA")
+	await frames(3)
+	ok("a name taken in another seat moves after the free ones, the highlight kept", p2._items == P.list_items(store.names, ["CCC", "AAA"]) and p2._items[p2._lit] == lit2, [p2._items, p2._lit, lit2])
+	lobby.leave(2)
+	await frames(3)
+	ok("a seat leaving puts its name back among the free ones, the highlight kept", p2._items == P.list_items(store.names, ["CCC"]) and p2._items.back() == "CCC" and p2._items[p2._lit] == lit2, [p2._items, p2._lit, lit2])
+	MultiplayerInput._delete_actions_for_device(dev3)
 	lobby.leave(1)
 	await frames(2)
 	ok("leaving closes the list", list.call(c2) == null and c2.name_entry_selector.character_selectors[0].visible)
@@ -1257,6 +1548,22 @@ func _rejoin_outfit(lobby) -> void:
 
 const MAIN_MENU_SCENE := "res://scenes/main_menu/main_menu.tscn"
 
+# The game's two Spanish languages: its codes read as themselves, and the Options row relabelled on the game's
+# own locale_changed, as the language menu does. The game's language is put back after.
+func _names_spanish(helper: Node, row: Button) -> void:
+	var langs := {"ES": "ES", "ES_ES": "ES_ES", "es_ES": "ES_ES", "es": "ES", "ZHS": "ZHS", "DE": "EN", "PT_BR": "EN"}
+	var wrong := langs.keys().filter(func(k): return helper.lang_of(k) != langs[k])
+	ok("the saved names read the game's language as EN, ZHS, ZHT, ES or ES_ES", wrong.is_empty(), wrong)
+	var before := TranslationServer.get_locale()
+	for lang in ["ES", "ES_ES"]:
+		TranslationServer.set_locale(lang)
+		Globals.locale_changed.emit()
+		await frames(1)
+		ok("the Saved names row in %s (the game's locale reads %s)" % [lang, TranslationServer.get_locale()], row.text == "Nombres guardados", row.text)
+	TranslationServer.set_locale(before)
+	Globals.locale_changed.emit()
+	await frames(1)
+
 # The saved names' page under the main menu's Options: Y twice or the mark clicked twice deletes, B backs out.
 func _options_page() -> void:
 	say("step: the saved names' Options page")
@@ -1285,8 +1592,9 @@ func _options_page() -> void:
 	var lang: Button = menu.options_language_button
 	var row: Button = lang.get_parent().get_node_or_null("CouchLobbySavedNamesButton")
 	ok("a Saved names row right after Language", row != null and row.get_index() == lang.get_index() + 1, row.get_index() if row else -1)
-	ok("it reads Saved names in the game's language", row != null and row.text == helper.pick("Saved names", "已保存的名字", "已儲存的名字"), row.text if row else "")
+	ok("it reads Saved names in the game's language", row != null and row.text == helper.pick("Saved names", "已保存的名字", "已儲存的名字", "Nombres guardados", "Nombres guardados"), row.text if row else "")
 	ok("Language's explicit down neighbour, if any, is the new row", lang.focus_neighbor_bottom.is_empty() or lang.get_node(lang.focus_neighbor_bottom) == row)
+	await _names_spanish(helper, row)
 	menu.set_current_active_container(&"Options")
 	await get_tree().create_timer(1.0).timeout
 	row.pressed.emit()
@@ -1304,7 +1612,7 @@ func _options_page() -> void:
 	bbb.grab_focus()
 	await frames(1)
 	await _menu_y()
-	ok("a first Y marks the name and deletes nothing", store.names == ["AAA", "BBB", "CCC"] and bbb.text.contains(helper.pick("Y again: delete", "再按 Y 删除", "再按 Y 刪除")), bbb.text)
+	ok("a first Y marks the name and deletes nothing", store.names == ["AAA", "BBB", "CCC"] and bbb.text.contains(helper.pick("Y again: delete", "再按 Y 删除", "再按 Y 刪除", "Y otra vez: borrar", "Y otra vez: borrar")), bbb.text)
 	await _menu_y()
 	ok("a second Y deletes it", store.names == ["AAA", "CCC"], store.names)
 	var f := get_viewport().gui_get_focus_owner()

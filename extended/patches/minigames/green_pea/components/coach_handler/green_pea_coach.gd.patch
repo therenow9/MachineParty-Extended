@@ -1,13 +1,15 @@
 diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/minigames/green_pea/components/coach_handler/green_pea_coach.gd
 --- a/minigames/green_pea/components/coach_handler/green_pea_coach.gd
 +++ b/minigames/green_pea/components/coach_handler/green_pea_coach.gd
-@@ -24,6 +24,29 @@ class_name GreenPeaCoach extends Node3D
+@@ -24,6 +24,31 @@ class_name GreenPeaCoach extends Node3D
  
  signal execution_finished()
  
 +# [MP8] Seat -> which `coach_shoot_position_N` animation. Filled on every peer by green_pea.gd's
 +# `_mp8_map_animations()`, since `shoot_player` plays on each. Empty = the seat itself (identical up to 4).
 +var mp8_anim_by_seat: Array = []
++# [MP8] Set by green_pea.gd's `_mp8_space_rows()` when the game's own seats left their places (5+ players).
++var mp8_seats_moved: bool = false
 +
 +
 +func _mp8_anim_index(seat: int) -> int :
@@ -31,7 +33,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
  var is_first_newspaper_sound = true
  
  func _ready() -> void :
-@@ -62,6 +85,34 @@ func play_newspaper_sound():
+@@ -62,6 +87,34 @@ func play_newspaper_sound():
  
  func shoot_player(seat_position_to_shoot: int):
  
@@ -66,7 +68,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
  	if multiplayer.is_server():
  		pause_eating_for_players(seat_position_to_shoot)
  
-@@ -86,7 +137,341 @@ func shoot_player(seat_position_to_shoot: int):
+@@ -86,7 +139,342 @@ func shoot_player(seat_position_to_shoot: int):
  
  	execution_finished.emit()
  
@@ -138,7 +140,8 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	execution_finished.emit()
 +
 +# [MP8] Only 4 aims exist, so seats 4-7 borrow one. After the animation, the coach's upper body turns about world
-+# up until that aim's barrel points at its own player's head; the stock seats keep the game's aim. Seats 6-7 sit
++# up until that aim's barrel points at its own player's head; the stock seats keep the game's aim while they sit
++# where it was authored (1-4 players), and turn too once the rows are spaced. Seats 6-7 sit
 +# within his reach, and seat 3's aim passes seat 7, so wherever a head would meet the gun he bends his elbow and
 +# draws the gun back along its own barrel, the aim unchanged.
 +const MP8_FIRE_AT: float = 0.93           # gun_shot_visuals' wait: the bang in every aim
@@ -253,7 +256,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	_mp8_turn_tween.tween_property(t, "pose", to, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 +
 +
-+# A seat's shot from the aim's fire pose: the turn (none at the stock seats), and how far to draw the gun back
++# A seat's shot from the aim's fire pose: the turn (none at a stock seat in its own place), and how far to draw the gun back
 +# so that no living player's head is within MP8_GUN_CLEAR of its muzzle.
 +func _mp8_turn_for(seat: int, anim_name: String) -> Vector2 :
 +
@@ -265,7 +268,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	if who == null or pose.is_empty():
 +		return Vector2.ZERO
 +
-+	var yaw := 0.0 if seat == _mp8_anim_index(seat) else _mp8_yaw_through(_mp8_head(who), pose)
++	var yaw := 0.0 if seat == _mp8_anim_index(seat) and not mp8_seats_moved else _mp8_yaw_through(_mp8_head(who), pose)
 +	var piv: Vector3 = pose["pivot"]
 +	var gun: Vector3 = piv + (pose["gun"] - piv).rotated(Vector3.UP, yaw)
 +	var tip: Vector3 = piv + (pose["tip"] - piv).rotated(Vector3.UP, yaw)
@@ -409,7 +412,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
  	await get_tree().create_timer(0.93, false).timeout
  	deagle_slide_back()
  	speaker_drone.stop()
-@@ -106,14 +491,49 @@ func gun_shot_visuals(seat_position_to_shoot: int):
+@@ -106,14 +494,49 @@ func gun_shot_visuals(seat_position_to_shoot: int):
  			player.blood_decal_parent.visible = true
  
  func pause_eating_for_players(position_being_shot: int):

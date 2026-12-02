@@ -169,7 +169,8 @@ function BundleReadme([string[]]$Ids) {
     $included += @('', "Each of the other mods is described on $repoUrl/tree/main/mods.")
     $lines = @("# Machine Party: Extended $mp8Version", '', $repoUrl, '') + $intro + '' + $included + '' +
         (Get-Section $extReadme '## Requirements') + '' + (Get-Section $extReadme '## Install') + '' +
-        (Get-Section $extReadme '## Online play') + '' + (Get-Section $extReadme '## License and credits')
+        (Get-Section $extReadme '## Online play') + '' + (Get-Section $extReadme '## Known issues') + '' +
+        (Get-Section $extReadme '## License and credits')
     Join-Text (ConvertTo-Text $lines '')
 }
 

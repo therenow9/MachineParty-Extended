@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.1.2"
+const TAG := "mp-extended-1.2"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -237,7 +237,8 @@ func _mounted(log_text: String, nm: Node) -> void:
 		["host on 8 Player Support 0.8", "v2.1.2+mp8-0.8", [TAG, "mp8-0.8"]],
 		["host on 8 Player Support 0.9", "v2.1.2+mp8-0.9", [TAG, "mp8-0.9"]],
 		["host on Extended 1.0", "v2.1.2+mp8-1.0", [TAG, "mp8-1.0"]],
-		["host on a later Extended", "v2.1.2+mp-extended-1.2", [TAG, "mp-extended-1.2"]],
+		["host on Extended 1.1.2", "v2.1.2+mp-extended-1.1.2", [TAG, "mp-extended-1.1.2"]],
+		["host on a later Extended", "v2.1.2+mp-extended-1.3", [TAG, "mp-extended-1.3"]],
 	]
 	for d in dialogs:
 		nm.set("_mp8_host_version", d[1])
@@ -250,6 +251,7 @@ func _mounted(log_text: String, nm: Node) -> void:
 	_hunter_hud(false)
 	_text_checks()
 	_chinese(nm)
+	_spanish(nm)
 	TranslationServer.set_locale(locale_before)
 	await _intro_rack(4)
 	await _intro_rack(8)
@@ -1775,10 +1777,10 @@ func _knife_rows(extended: bool, room: String) -> void:
 	# The host's own search: Extended calls its player directly; the game's call_remote broadcast never runs on the host.
 	var searcher_s := _runtime_script("Inside Job searcher stand-in", "\n".join([
 		"extends \"res://minigames/knife_at_the_office/components/player/scripts/knife_at_the_office_player.gd\"",
-		"var mp8_test_results := 0",
+		"var mp8_test_results := 0", "var mp8_test_found = null",
 		"func _ready() -> void:\n\tpass", "func _process(_d: float) -> void:\n\tpass",
 		"func _physics_process(_d: float) -> void:\n\tpass", "func _exit_tree() -> void:\n\tpass",
-		"@rpc(\"any_peer\", \"call_remote\", \"reliable\")", "func search_result_rpc(_found_item: bool):\n\tmp8_test_results += 1", ""]))
+		"@rpc(\"any_peer\", \"call_remote\", \"reliable\")", "func search_result_rpc(_found_item: bool):\n\tmp8_test_results += 1\n\tmp8_test_found = _found_item", ""]))
 	if searcher_s != null:
 		var searcher: Node = searcher_s.new()
 		mg.add_child(searcher)
@@ -1787,6 +1789,20 @@ func _knife_rows(extended: bool, room: String) -> void:
 		mg.call("request_item_find_rpc", me)
 		var got: int = searcher.get("mp8_test_results")
 		ok("Inside Job host's own search, %s: %s" % [room, "its result arrives" if extended else "no result, as the game's broadcast"], got == (1 if extended else 0), got)
+		# The couch runs on an offline peer, where a call_remote broadcast runs nowhere: the searcher hears
+		# every result, and search number guaranteed_search_result is the hit, under either rules.
+		var was_local_game: bool = GameManager.local_game
+		GameManager.local_game = true
+		mg.set("containers_searched", 0)
+		mg.set("guaranteed_search_result", 2)
+		searcher.set("mp8_test_results", 0)
+		mg.call("request_item_find_rpc", me)
+		var first = searcher.get("mp8_test_found")
+		mg.call("request_item_find_rpc", me)
+		var couch := [searcher.get("mp8_test_results"), first, searcher.get("mp8_test_found")]
+		GameManager.local_game = was_local_game
+		ok("Inside Job search on the couch, %s rules: both results arrive, the second the hit" % ("Extended's" if extended else "the game's"),
+			couch == [2, false, true], couch)
 		mg.get("players").erase(me)
 
 	# The finder's point before the 1.5 s wait: Extended's at the find, the game's only after it. The projector and
@@ -2311,13 +2327,13 @@ func _hunter_hud(local: bool) -> void:
 	presence.free()
 	GameManager.local_game = was_local
 
-# 1.1.0's Chinese: the language read as the game sets it, and a sample of each script's strings in
-# ZHS and ZHT. extended/tools/check_text_triples.ps1 checks every triple's shape at build time.
+# The language read as the game sets it (every code), and a sample of each script's strings in ZHS and
+# ZHT. extended/tools/check_text_triples.ps1 checks every call's shape at build time.
 func _chinese(nm: Node) -> void:
 	say("step: Chinese text")
-	var langs := {"EN": "EN", "ZHS": "ZHS", "ZHT": "ZHT", "zh_CN": "ZHS", "zh-Hans": "ZHS", "zh_TW": "ZHT", "zh_HK": "ZHT", "DE": "EN", "JA": "EN"}
+	var langs := {"EN": "EN", "ZHS": "ZHS", "ZHT": "ZHT", "zh_CN": "ZHS", "zh-Hans": "ZHS", "zh_TW": "ZHT", "zh_HK": "ZHT", "DE": "EN", "JA": "EN", "ES": "ES", "ES_ES": "ES_ES", "es_ES": "ES_ES", "es": "ES", "PT_BR": "EN"}
 	var wrong := langs.keys().filter(func(k): return nm.call("mp8_locale", k) != langs[k])
-	ok("the game's language read as EN, ZHS or ZHT", wrong.is_empty(), wrong)
+	ok("the game's language read as EN, ZHS, ZHT, ES or ES_ES", wrong.is_empty(), wrong)
 	var host_before = nm.get("_mp8_host_version")
 	for lang in ["ZHS", "ZHT"]:
 		TranslationServer.set_locale(lang)
@@ -2332,6 +2348,10 @@ func _chinese(nm: Node) -> void:
 		var panel = burn.get("_mp8_score_panel")
 		var board: String = panel.text if panel is Label else ""
 		ok("board text, %s" % lang, board.begins_with("得分") and board.contains("12") and board.contains("已淘汰"), board)
+		burn.call("_mp8_score_board_rpc", PackedInt32Array([901, 902, 903]), PackedInt32Array([7, 7, 20]), PackedInt32Array([4, 1, -1]))
+		var tie_line: String = panel.text.split("\n")[-1] if panel is Label else ""
+		var zh: Array = ["平局", "分错"] if lang == "ZHS" else ["平手", "分錯"]
+		ok("tie line, %s" % lang, tie_line.begins_with("7 分" + zh[0]) and tie_line.contains("901 %s 4" % zh[1]) and tie_line.contains("902 %s 1" % zh[1]) and not tie_line.contains("903"), tie_line)
 		burn.free()
 		nm.set("_mp8_host_version", "v2.1.2+mp8-1.0")
 		var refusal := str(nm.call("mp8_mismatch_text"))
@@ -2344,6 +2364,48 @@ func _chinese(nm: Node) -> void:
 	_board_lines()
 	TranslationServer.set_locale("EN")
 	ok("room-full text in English is the const", nm.call("mp8_room_full_text") == nm.get("MP8_ROOM_FULL_TEXT"))
+
+# 1.2.0's Spanish: the game's ES (Spain) and ES_ES (Latin America), set as globals.gd sets them, and a sample
+# of each script's strings, exact, so the two variants are told apart where their words differ.
+func _spanish(nm: Node) -> void:
+	say("step: Spanish text")
+	var host_before = nm.get("_mp8_host_version")
+	var want := {
+		"ES": {"reveal": "THEO Y MARC SON LOS CAZADORES.", "head": "PUNTUACIÓN   ", "host": "Anfitrión", "full": "jugador"},
+		"ES_ES": {"reveal": "THEO Y MARC DEBEN CAZAR.", "head": "PUNTAJE   ", "host": "Sala", "full": "alguien"},
+	}
+	for lang in ["ES", "ES_ES"]:
+		TranslationServer.set_locale(lang)
+		say("INFO the game's locale after set_locale(%s): %s" % [lang, TranslationServer.get_locale()])
+		ok("mp8_locale() follows the game (%s)" % lang, nm.call("mp8_locale") == lang, [nm.call("mp8_locale"), TranslationServer.get_locale()])
+		var w: Dictionary = want[lang]
+		var duck: Node = load("res://minigames/duck_hunt/scripts/duck_hunt.gd").new()
+		duck.set("mp8_hunter_names", ["theo", "marc"])
+		var two := str(duck.call("mp8_hunters_line"))
+		ok("reveal line, two hunters, %s" % lang, two == w["reveal"], two)
+		duck.free()
+		var burn: Node = load("res://minigames/burn_recycle/scripts/burn_recycle.gd").new()
+		burn.call("_mp8_score_board_rpc", PackedInt32Array([901, 902]), PackedInt32Array([-1, 12]))
+		var panel = burn.get("_mp8_score_panel")
+		var board: String = panel.text if panel is Label else ""
+		ok("board text, %s" % lang, board == w["head"] + "902 12  ·  901 FUERA", board)
+		burn.call("_mp8_score_board_rpc", PackedInt32Array([901, 902, 903]), PackedInt32Array([7, 7, 20]), PackedInt32Array([4, 1, -1]))
+		var tie_line: String = panel.text.split("\n")[-1] if panel is Label else ""
+		ok("tie line, %s" % lang, tie_line == "EMPATE A 7  ·  901 4 MAL  ·  902 1 MAL", tie_line)
+		burn.free()
+		var hunter: Node = load(HUNTER_SCRIPT).new()
+		var hud := [str(hunter.call("_mp8_buff_line", "X", 1)), str(hunter.call("_mp8_buff_line", "X", -1)), str(hunter.call("_mp8_buff_line", "X", 0))]
+		ok("hunter HUD words, %s" % lang, hud[0].contains("X MEJOR") and hud[1].contains("X PEOR") and hud[2].contains("X NORMAL"), hud)
+		hunter.free()
+		nm.set("_mp8_host_version", "v2.1.2+mp8-1.0")
+		var refusal := str(nm.call("mp8_mismatch_text"))
+		ok("refusal text, a 1.0 host, %s: both builds, 2 lines" % lang, refusal == "Las versiones no coinciden.\nTú %s / %s mp8-1.0" % [TAG, w["host"]], refusal.c_escape())
+		var host := str(nm.call("_mp8_blocked_text_for_host", "v2.1.2+mp8-1.0"))
+		ok("host's line, %s" % lang, host.contains("mp8-1.0") and host.ends_with("unirse a esta sala %s." % TAG), host)
+		var full := str(nm.call("mp8_room_full_text"))
+		ok("room-full text, %s, 2 lines" % lang, full.split("\n").size() == 2 and full.contains(w["full"]), full.c_escape())
+	nm.set("_mp8_host_version", host_before)
+	TranslationServer.set_locale("EN")
 
 # The Filter's board in the tree, 8 long names in ZHS: lines break only at a separator, so each name stays
 # with its count or 已淘汰 (Godot's own wrap split them).
@@ -2389,6 +2451,13 @@ func _text_checks() -> void:
 	var panel = burn.get("_mp8_score_panel")
 	var want := "SCORE   903 30  ·  902 12  ·  901 OUT"
 	ok("board text: best first, OUT last", panel is Label and panel.text == want, (panel.text if panel is Label else "no label").c_escape())
+	burn.call("_mp8_score_board_rpc", PackedInt32Array([901, 902, 903, 904]), PackedInt32Array([-1, 7, 7, 20]), PackedInt32Array([-1, 1, 4, -1]))
+	var tied := "SCORE   904 20  ·  902 7  ·  903 7  ·  901 OUT\nTIE AT 7  ·  903 4 WRONG  ·  902 1 WRONG"
+	ok("tie line under the board: the tied count, most wrong sorts first", panel is Label and panel.text == tied, (panel.text if panel is Label else "no label").c_escape())
+	burn.call("_mp8_score_board_rpc", PackedInt32Array([901, 902, 903]), PackedInt32Array([-1, 12, 30]), PackedInt32Array([1, 2]))
+	ok("wrong sorts of another length: the board left as it was", panel is Label and panel.text == tied, (panel.text if panel is Label else "no label").c_escape())
+	burn.call("_mp8_score_board_rpc", PackedInt32Array([901, 902, 903]), PackedInt32Array([-1, 12, 30]), PackedInt32Array([-1, -1, -1]))
+	ok("no tied player: no tie line", panel is Label and panel.text == want, (panel.text if panel is Label else "no label").c_escape())
 	burn.call("_mp8_score_board_rpc", PackedInt32Array(), PackedInt32Array())
 	ok("board clears", panel is Label and panel.text == "", "")
 	burn.free()
@@ -2432,6 +2501,47 @@ func _filter_rounds() -> void:
 	ok("Filter zeros fill the slots at random", r.size() == 2 and r.all(func(id): return id in [1, 2, 3]), r)
 	r = pick.call({1: 0, 2: 3, 3: 5}, 2)
 	ok("Filter a zero, then the next lowest", r == [1, 2], r)
+
+	# A tie at the cut goes by that round's wrong sorts, most out first; only an exact tie replays.
+	var pickw := func(scores: Dictionary, slots: int, wrong: Dictionary) -> Array:
+		return B.call("mp8_pick_victims", scores, slots, wrong)
+	r = pickw.call({1: 4, 2: 4, 3: 9}, 1, {1: 1, 2: 3, 3: 0})
+	ok("Filter tie at one slot: more wrong sorts out", r == [2], r)
+	r = pickw.call({1: 3, 2: 5, 3: 5, 4: 9}, 2, {1: 0, 2: 2, 3: 1, 4: 0})
+	ok("Filter tie straddling the cut: the lowest, then the tie's most wrong", r == [1, 2], r)
+	r = pickw.call({1: 4, 2: 4, 3: 9}, 1, {1: 2, 2: 2, 3: 0})
+	ok("Filter tie on wrong sorts too: nobody, replayed", r == [], r)
+	r = pickw.call({1: 4, 2: 4, 3: 4, 4: 9}, 2, {1: 3, 2: 1, 3: 1, 4: 0})
+	ok("Filter three tied, two slots: the most wrong, the equal pair kept", r == [1], r)
+	r = pickw.call({1: 4, 2: 4, 3: 4, 4: 9}, 2, {1: 3, 2: 2, 3: 1, 4: 0})
+	ok("Filter three tied, two slots: the two most wrong, most first", r == [1, 2], r)
+	r = pickw.call({1: 4, 2: 4, 3: 9}, 2, {1: 0, 2: 5, 3: 0})
+	ok("Filter tied pair inside the slots: both, wrong sorts unused", r.size() == 2 and r.has(1) and r.has(2), r)
+	r = pickw.call({1: 4, 2: 4, 3: 9}, 1, {})
+	ok("Filter tie with no wrong sorts known: nobody, as the game", r == [], r)
+	var spared := 0
+	for i in 40:
+		r = pickw.call({1: 0, 2: 0, 3: 0, 4: 5}, 2, {1: 5, 2: 0, 3: 0, 4: 0})
+		if not r.has(1):
+			spared += 1
+	ok("Filter zeros stay random, wrong sorts unused (1 spared in some of 40)", spared > 0, spared)
+
+	# The tie line names the group the pick split: above zero, straddling the cut. A call to a missing
+	# static ends the whole test, so a build without it fails one row instead.
+	var has_tie: bool = B.get_script_method_list().any(func(m): return m["name"] == "mp8_tie_at_cut")
+	ok("Filter mp8_tie_at_cut is there", has_tie)
+	if not has_tie:
+		return
+	var tie := func(scores: Dictionary, slots: int) -> Array:
+		var g: Array = B.call("mp8_tie_at_cut", scores, slots)
+		g.sort()
+		return g
+	ok("Filter tie at the cut, one slot: the tied pair", tie.call({1: 4, 2: 4, 3: 9}, 1) == [1, 2], tie.call({1: 4, 2: 4, 3: 9}, 1))
+	ok("Filter tie at the cut after the lowest", tie.call({1: 3, 2: 5, 3: 5, 4: 9}, 2) == [2, 3], tie.call({1: 3, 2: 5, 3: 5, 4: 9}, 2))
+	ok("Filter tie at the cut after a zero", tie.call({1: 0, 2: 4, 3: 4, 4: 9}, 2) == [2, 3], tie.call({1: 0, 2: 4, 3: 4, 4: 9}, 2))
+	ok("Filter no tie at the cut: a tied pair inside the slots, a lone lowest, zeros, a tie above the cut",
+		tie.call({1: 4, 2: 4, 3: 9}, 2) == [] and tie.call({1: 2, 2: 6}, 1) == [] and tie.call({1: 0, 2: 0, 3: 0, 4: 5}, 2) == [] and tie.call({1: 2, 2: 6, 3: 6}, 1) == [],
+		[tie.call({1: 4, 2: 4, 3: 9}, 2), tie.call({1: 2, 2: 6}, 1), tie.call({1: 0, 2: 0, 3: 0, 4: 5}, 2), tie.call({1: 2, 2: 6, 3: 6}, 1)])
 
 func _refused(log_text: String, nm: Node) -> void:
 	say("step: mp8_support beside overtime")

@@ -81,6 +81,7 @@ func _process(delta: float) -> void:
 		controls.customization_assigner.assign_glasses("none")
 
 	_sync_layout()
+	_sync_nav()
 	_record_choice()
 
 	if not controls.active or not controls.can_control or controls.on_main_input or controls.is_ready:
@@ -125,6 +126,20 @@ func _sync_layout() -> void:
 		var row_height: float = glasses_row.get_combined_minimum_size().y + controls.get_theme_constant("separation")
 		controls.position.y = max(controls.position.y - row_height, min(controls.position.y, MIN_PANEL_Y))
 		_shifted_position = controls.position
+
+# While the hat blocks glasses, up and down skip the row: it leaves the seat's list of rows the game
+# walks, and goes back after the hat row when the hat no longer blocks them.
+func _sync_nav() -> void:
+	var elements: Array = controls.active_elements
+	var listed := elements.has(glasses_picker_element)
+	if _glasses_blocked() and listed:
+		if controls.active_element == glasses_picker_element:
+			glasses_picker_element.self_modulate.a = 0.5
+			controls.active_element = controls.hat_picker_element
+			controls.hat_picker_element.self_modulate.a = 1.0
+		elements.erase(glasses_picker_element)
+	elif not _glasses_blocked() and not listed:
+		elements.insert(elements.find(controls.hat_picker_element) + 1, glasses_picker_element)
 
 # Keep the registry entry for whoever is in this seat current; drop it when the
 # seat empties so a stale choice can't follow the device into the next game.

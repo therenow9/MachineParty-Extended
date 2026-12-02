@@ -26,17 +26,23 @@ diff --git a/minigames/junk_platform/scripts/junk_platform_compactor.gd b/miniga
  	var t = create_tween()
  	t.tween_property(visual, "position", Vector3(visual.position.x, 1.355, visual.position.z), 0.1)
  	speaker_slam.pitch_scale = randf_range(0.97, 1.03)
-@@ -20,7 +38,64 @@ func slam():
+@@ -20,7 +38,150 @@ func slam():
  	cam_shaker.force_stop_shake()
  	cam_shaker.play_shake()
  
-+# [MP8] A slammed compactor stays on its deck for the round and hides the decks behind it from a shared
-+# camera. In local games, and online at 5-8, it fades on each peer once the slam has landed; its collider
-+# stays, so rocks and players still meet it.
++# [MP8] A slammed compactor stays on its deck for the round. In local games, and online at 5-8, it fades
++# on each peer while, from that peer's camera, it covers part of a deck whose player is still alive, and
++# turns solid again once none is. Its collider stays, so rocks and players still meet it.
 +const MP8_FADE_DELAY: float = 0.5
 +const MP8_FADE_TIME: float = 0.3
 +# The opacity it fades to; `mp8junkfade=<0..1>` overrides it, and 1 keeps it solid.
 +const MP8_FADE_OPACITY: float = 0.3
++# The decks it covers are measured until this long after the slam, since the slam's camera shake moves
++# the view; then they are kept for the round. The living are checked every MP8_FADE_CHECK.
++const MP8_COVER_MEASURE: float = 1.5
++const MP8_FADE_CHECK: float = 0.1
++
++var _mp8_fade_tween: Tween = null
 +
 +func _mp8_fade() -> void :
 +	if not (GameManager.local_game or PlayerManager.player_presences.size() > 4):
@@ -48,18 +54,98 @@ diff --git a/minigames/junk_platform/scripts/junk_platform_compactor.gd b/miniga
 +			opacity = clampf(float(s.substr(12)), 0.0, 1.0)
 +	if opacity >= 1.0:
 +		return
-+	await get_tree().create_timer(MP8_FADE_DELAY, false).timeout
-+	if not is_inside_tree():
-+		return
 +	# compactor1 and compactor4 draw nothing themselves (layers 0): their child `compactor flipped` is the
 +	# press on screen. The sparks keep their full strength.
-+	var geo: Array = find_children("*", "GeometryInstance3D", true, false)
-+	geo.append(self)
-+	var t := create_tween().set_parallel(true)
-+	for g in geo:
++	var geo: Array = []
++	for g in find_children("*", "GeometryInstance3D", true, false) + [self]:
 +		if not g is GPUParticles3D:
-+			t.tween_property(g, "transparency", 1.0 - opacity, MP8_FADE_TIME)
-+	print("[MP8] Debris Platforms: %s fades to opacity %.2f" % [name, opacity])
++			geo.append(g)
++	var covered: Dictionary = {}
++	var faded: bool = false
++	var clear_since: float = -1.0
++	var elapsed: float = MP8_FADE_DELAY
++	await get_tree().create_timer(MP8_FADE_DELAY, false).timeout
++	while is_inside_tree():
++		if elapsed <= MP8_COVER_MEASURE:
++			_mp8_cover_decks(covered)
++		if _mp8_hides_living(covered):
++			clear_since = -1.0
++			if not faded:
++				faded = true
++				_mp8_tween_to(geo, 1.0 - opacity)
++				print("[MP8] Debris Platforms: %s fades to opacity %.2f, in front of decks %s" % [name, opacity, covered.keys()])
++		elif faded:
++			# Solid again after the fade in's own delay, so the death behind it is seen first.
++			if clear_since < 0.0:
++				clear_since = elapsed
++			elif elapsed - clear_since >= MP8_FADE_DELAY:
++				faded = false
++				_mp8_tween_to(geo, 0.0)
++				print("[MP8] Debris Platforms: %s turns solid, no living player behind it" % name)
++		elif elapsed > MP8_COVER_MEASURE:
++			return  # solid, and the dead stay dead: nothing behind it can change
++		await get_tree().create_timer(MP8_FADE_CHECK, false).timeout
++		elapsed += MP8_FADE_CHECK
++
++func _mp8_tween_to(geo: Array, transparency: float) -> void :
++	if _mp8_fade_tween != null:
++		_mp8_fade_tween.kill()
++	_mp8_fade_tween = create_tween().set_parallel(true)
++	for g in geo:
++		_mp8_fade_tween.tween_property(g, "transparency", transparency, MP8_FADE_TIME)
++
++# [MP8] Adds the decks this press covers from the camera drawing this peer's view: a deck counts once a ray
++# to its floor, or to where a player stands above it, meets the press's collider first. The rays sample
++# the centre, half the radius and the rim, at the floor and 3 up. A collapsed deck holds nobody.
++func _mp8_cover_decks(covered: Dictionary) -> void :
++	var cam: Camera3D = get_viewport().get_camera_3d()
++	var bodies: Array = find_children("*", "StaticBody3D", true, false)
++	if cam == null or bodies.is_empty():
++		return
++	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
++	var r: float = manager.junk_handler.platform_radius
++	for i in manager.platforms.size():
++		var deck: Node3D = manager.platforms[i]
++		if covered.has(i) or not deck.visible:
++			continue
++		var c: Vector3 = deck.global_position
++		var points: Array[Vector3] = []
++		for h in [0.0, 3.0]:
++			points.append(c + Vector3(0.0, h, 0.0))
++			for k in 16:
++				var a: float = TAU * k / 16.0
++				points.append(c + Vector3(sin(a) * r, h, cos(a) * r))
++				if k % 2 == 0:
++					points.append(c + Vector3(sin(a) * r * 0.5, h, cos(a) * r * 0.5))
++		for to in points:
++			if _mp8_ray_meets(space, cam.global_position, to, bodies):
++				covered[i] = true
++				break
++
++# Whether the segment from `from` to `to` passes through one of this press's colliders; anything else on
++# the way (decks, junk, players) is stepped past, up to 8 hits.
++func _mp8_ray_meets(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, bodies: Array) -> bool :
++	var q := PhysicsRayQueryParameters3D.create(from, to)
++	var skip: Array[RID] = []
++	for i in 8:
++		q.exclude = skip
++		var hit: Dictionary = space.intersect_ray(q)
++		if hit.is_empty():
++			return false
++		if hit.collider in bodies:
++			return true
++		skip.append(hit.rid)
++	return false
++
++# [MP8] A player is alive until `kill_rpc` hides them (a fall keeps them shown until it ends), on every peer.
++func _mp8_hides_living(covered: Dictionary) -> bool :
++	if covered.is_empty():
++		return false
++	for pl in manager.players_node.get_children():
++		if pl is JunkPlatformPlayer and pl.visuals.visible and pl.global_position.y > -50.0:
++			if covered.has(manager._mp8_nearest_platform(pl.global_position)):
++				return true
++	return false
 +
 +# [MP8] Only the server decides a compactor kill. `emit_died` is a local signal, connected only on
 +# the server (`spawn_players`); a kill on a client never leaves `active_players`, so the round never ends.

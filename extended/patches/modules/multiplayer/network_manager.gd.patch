@@ -1,7 +1,7 @@
 diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/network_manager.gd
 --- a/modules/multiplayer/network_manager.gd
 +++ b/modules/multiplayer/network_manager.gd
-@@ -1,14 +1,55 @@
+@@ -1,14 +1,60 @@
  extends Node
  
 -const MAX_PLAYERS: int = 4
@@ -13,7 +13,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +# [MP8] The mod's tag. It travels as "mp8" in each player's join data (multiplayer_backend.gd), never in
 +# Globals.game_version, which stays vanilla's so vanilla players can join. Keep it short: the main menu
 +# corner shows mp8_full_version(), and the refusal texts cut a version past 18 characters.
-+const MP8_VERSION_TAG: String = "mp-extended-1.1.2"
++const MP8_VERSION_TAG: String = "mp-extended-1.2"
 +# [MP8] build_mpml_mod.ps1 -TestBuild compiles this line as true; the shipped build reads no dev switch.
 +const MP8_TEST_BUILD: bool = false
 +
@@ -28,22 +28,27 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +	return OS.get_cmdline_args() if mp8_development_tools_allowed() else PackedStringArray()
 +
 +
-+# [MP8] The game's language as "EN", "ZHS" or "ZHT". The game sets its loc sheet's codes (Globals.settings
-+# ["language"]); the zh_* forms are taken too. Its compiled translations take no new keys, so each of our
-+# strings is an EN/ZHS/ZHT triple, read when shown. Language never takes part in the handshake.
++# [MP8] The game's language as "EN", "ZHS", "ZHT", "ES" or "ES_ES". The game sets its loc sheet's codes
++# (Globals.settings["language"]); the zh_* forms are taken too. Its compiled translations take no new keys,
++# so each of our strings comes in all five, read when shown. Language never takes part in the handshake.
++# The game's "ES" is Spain's Spanish and "ES_ES" Latin America's.
 +func mp8_locale(raw: String = "") -> String :
 +	var value: String = (TranslationServer.get_locale() if raw.is_empty() else raw).to_upper().replace("-", "_")
 +	if value == "ZHT" or value == "ZH_TW" or value == "ZH_HK" or value == "ZH_MO" or value.begins_with("ZH_HANT"):
 +		return "ZHT"
 +	if value == "ZHS" or value == "ZH" or value == "ZH_CN" or value == "ZH_SG" or value.begins_with("ZH_HANS"):
 +		return "ZHS"
++	if value == "ES" or value == "ES_ES":
++		return value
 +	return "EN"
 +
 +
-+func mp8_text(en: String, zhs: String, zht: String) -> String :
++func mp8_text(en: String, zhs: String, zht: String, es: String, es_es: String) -> String :
 +	match mp8_locale():
 +		"ZHS": return zhs
 +		"ZHT": return zht
++		"ES": return es
++		"ES_ES": return es_es
 +	return en
 +
  
@@ -59,7 +64,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  }
  
  var active_backend: MultiplayerBackend
-@@ -18,7 +59,49 @@ var game_scene: PackedScene
+@@ -18,7 +64,49 @@ var game_scene: PackedScene
  
  var players: Dictionary
  var players_loaded: Array
@@ -110,7 +115,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  
  signal backend_ready()
  signal on_server_created()
-@@ -43,13 +126,618 @@ signal player_removed_from_join_queue(network_id)
+@@ -43,13 +131,618 @@ signal player_removed_from_join_queue(network_id)
  func _ready() -> void :
  
  	var args = Array(OS.get_cmdline_args())
@@ -731,7 +736,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  func is_active() -> bool:
  
  	if not multiplayer:
-@@ -81,6 +769,16 @@ func set_game_scene(_game_scene: PackedScene):
+@@ -81,6 +774,16 @@ func set_game_scene(_game_scene: PackedScene):
  
  func create_backend():
  
@@ -748,7 +753,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  	if active_backend:
  
  		active_backend.free()
-@@ -269,3 +967,410 @@ func remove_player_rpc(_network_id: int):
+@@ -269,3 +972,421 @@ func remove_player_rpc(_network_id: int):
  		var player_info = active_backend.connected_players[_network_id]
  		active_backend.disconnected_players[_network_id] = player_info
  		active_backend.connected_players.erase(_network_id)
@@ -970,7 +975,8 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +
 +
 +func mp8_room_full_text() -> String:
-+	return mp8_text(MP8_ROOM_FULL_TEXT, "房间已满：有玩家未安装 Extended，\n房间上限为 4 人。", "房間已滿：有玩家未安裝 Extended，\n房間上限為 4 人。")
++	return mp8_text(MP8_ROOM_FULL_TEXT, "房间已满：有玩家未安装 Extended，\n房间上限为 4 人。", "房間已滿：有玩家未安裝 Extended，\n房間上限為 4 人。",
++		"Sala llena: un jugador no tiene\nExtended, así que admite 4.", "Sala llena: alguien no tiene\nExtended, así que admite 4.")
 +
 +var _mp8_host_version: String = ""              # client side: the host's full version (Steam lobby data), when known
 +var _mp8_peers_accepted: Dictionary = {}        # host side: peers that passed the version check
@@ -989,11 +995,14 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +	var text: String
 +	if reason == RefuseReason.MP8RoomFull and client_data.get("mp8") is String:
 +		text = mp8_text("Room full: with a player without Extended here, it holds 4.",
-+			"房间已满：有玩家未安装 Extended，上限为 4 人。", "房間已滿：有玩家未安裝 Extended，上限為 4 人。")
++			"房间已满：有玩家未安装 Extended，上限为 4 人。", "房間已滿：有玩家未安裝 Extended，上限為 4 人。",
++			"Sala llena: con un jugador sin Extended, admite 4.", "Sala llena: con alguien sin Extended, admite 4.")
 +	elif reason == RefuseReason.MP8RoomFull:
 +		text = mp8_text("A player without Extended tried to join; rooms over 4 need it.",
 +			"一名未安装 Extended 的玩家尝试加入；超过 4 人的房间需要 Extended。",
-+			"一名未安裝 Extended 的玩家嘗試加入；超過 4 人的房間需要 Extended。")
++			"一名未安裝 Extended 的玩家嘗試加入；超過 4 人的房間需要 Extended。",
++			"Un jugador sin Extended ha intentado unirse; las salas de más de 4 lo necesitan.",
++			"Alguien sin Extended intentó unirse; las salas de más de 4 lo necesitan.")
 +	else:
 +		text = _mp8_blocked_text_for_host(_mp8_joiner_version(client_data))
 +	print("[MP8-VERSION] refused peer=%d reason=%d key=%s version=%s" % [network_id, reason, str(client_data.get("mp8")), str(client_data.get("game_version"))])
@@ -1029,7 +1038,8 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +		_mp8_refused.erase(network_id)
 +		return
 +
-+	mp8_join_blocked.emit(mp8_text("A player could not join.", "一名玩家无法加入。", "一名玩家無法加入。"))
++	mp8_join_blocked.emit(mp8_text("A player could not join.", "一名玩家无法加入。", "一名玩家無法加入。",
++		"Un jugador no ha podido unirse.", "Alguien no pudo unirse."))
 +
 +
 +# The mod tag in a full version string, "" for vanilla: "v2.1.2+mp-extended-1.1" -> "mp-extended-1.1".
@@ -1066,15 +1076,19 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +	# A host without Extended publishes no version, nor does any host in the ENet debug lobby.
 +	if theirs.is_empty():
 +		return mp8_text("Versions differ.\nYou %s / Host unknown", "版本不一致。\n您 %s ／ 房主未知",
-+			"版本不一致。\n您 %s ／ 房主未知") % _mp8_version_brief(mine)
++			"版本不一致。\n您 %s ／ 房主未知", "Las versiones no coinciden.\nTú %s / Anfitrión desconocido",
++			"Las versiones no coinciden.\nTú %s / Sala desconocida") % _mp8_version_brief(mine)
 +	if mine == theirs:
 +		return mp8_text("Refused, though versions match.\nDetails in the game log.", "连接被拒，但版本相同。\n详情见游戏日志。",
-+			"連線被拒，但版本相同。\n詳情見遊戲日誌。")
++			"連線被拒，但版本相同。\n詳情見遊戲日誌。", "Rechazado, aunque las versiones coinciden.\nDetalles en el registro del juego.",
++			"Rechazado, aunque las versiones coinciden.\nDetalles en el registro del juego.")
 +	if not _mp8_tag_of(mine).is_empty() and _mp8_tag_of(mine) == _mp8_tag_of(theirs) and _mp8_base_of(mine) != _mp8_base_of(theirs):
 +		return mp8_text("Same mod tag; game versions differ.\nYou %s / Host %s", "mod 标签相同，游戏版本不同。\n您 %s ／ 房主 %s",
-+			"mod 標籤相同，遊戲版本不同。\n您 %s ／ 房主 %s") % [_mp8_version_brief(_mp8_base_of(mine)), _mp8_version_brief(_mp8_base_of(theirs))]
++			"mod 標籤相同，遊戲版本不同。\n您 %s ／ 房主 %s", "Mismo mod; el juego no coincide.\nTú %s / Anfitrión %s",
++			"Mismo mod; el juego no coincide.\nTú %s / Sala %s") % [_mp8_version_brief(_mp8_base_of(mine)), _mp8_version_brief(_mp8_base_of(theirs))]
 +	return mp8_text("Versions differ.\nYou %s / Host %s", "版本不一致。\n您 %s ／ 房主 %s",
-+		"版本不一致。\n您 %s ／ 房主 %s") % [_mp8_version_brief(mine), _mp8_version_brief(theirs)]
++		"版本不一致。\n您 %s ／ 房主 %s", "Las versiones no coinciden.\nTú %s / Anfitrión %s",
++		"Las versiones no coinciden.\nTú %s / Sala %s") % [_mp8_version_brief(mine), _mp8_version_brief(theirs)]
 +
 +
 +func _mp8_version_brief(value: String) -> String :
@@ -1088,9 +1102,11 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +func _mp8_blocked_text_for_host(their_version: String) -> String:
 +	print("[MP8-VERSION] unaccepted peer=%s lobby=%s" % [their_version, mp8_full_version()])
 +	if their_version.is_empty():
-+		return mp8_text("A player on a different version tried to join.", "一名版本不同的玩家尝试加入。", "一名版本不同的玩家嘗試加入。")
++		return mp8_text("A player on a different version tried to join.", "一名版本不同的玩家尝试加入。", "一名版本不同的玩家嘗試加入。",
++			"Un jugador con otra versión ha intentado unirse.", "Alguien con otra versión intentó unirse.")
 +	return mp8_text("A player on %s tried to join this %s lobby.", "一名 %s 版本的玩家尝试加入本 %s 房间。",
-+		"一名 %s 版本的玩家嘗試加入本 %s 房間。") % [_mp8_version_brief(their_version), MP8_VERSION_TAG]
++		"一名 %s 版本的玩家嘗試加入本 %s 房間。", "Un jugador con %s ha intentado unirse a esta sala %s.",
++		"Alguien con %s intentó unirse a esta sala %s.") % [_mp8_version_brief(their_version), MP8_VERSION_TAG]
 +
 +
 +# [MP8] ======== The Steam lobby member limit follows the cap ========

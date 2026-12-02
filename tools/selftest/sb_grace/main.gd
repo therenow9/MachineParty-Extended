@@ -4,13 +4,14 @@ extends Node
 # --record <clip.avi> --extra tools/selftest/sb_grace` (one round; --auto 1 --grace N restarts per round): stages Spine Breaker's two spiders on the live round for the
 # owner's pick of the throw grace. Offline Bots' manager is paused, so the other players stand still; the actors are
 # driven through movement_input and throw through the player's own throw_spine_breaker_rpc.
-#   SB_GRACE_SCENES=drop,passing,heels,throwback   the scenes, in order (default all)
+#   SB_GRACE_SCENES=drop,passing,heels,throwback   the scenes, in order (default all; wall and carrier stage
+#                                                  a throw stopped within 1 m, the thrower's own exception)
 #   SB_GRACE_TAG=b116-1.5                           the output folder and the build line on screen
 #   SB_GRACE_FPS=30                                 Movie Maker's frame rate, for events.csv's seconds
 # events.csv (scene, event, Movie Maker frame, seconds, note) and result.txt go to
 # %TEMP%/machine-party-tests/sb_grace/<tag>/.
 
-const SCENES := ["drop", "passing", "heels", "throwback"]
+const SCENES := ["drop", "passing", "heels", "throwback", "wall", "carrier"]
 const BOT_DEVICE_BASE := 900001     # Offline Bots' bot devices (local_lobby_override.gd)
 const R := 3.0                      # the circle the runner runs in drop and heels
 const RUN := 6.0                    # the player's speed (spine_breaker_player.tscn move_speed)
@@ -333,6 +334,7 @@ func _camera() -> void:
 
 # The camera over a scene's middle; logs where that point lands in the 960x540 frame.
 func _aim(at: Vector3) -> void:
+	_cam.fov = 52.0
 	_cam.global_position = at + Vector3(0.0, 13.0, 9.5)
 	_cam.look_at(at, Vector3.UP)
 	(func(): say("camera on %s: it lands at %s" % [at, _cam.unproject_position(at)])).call_deferred()
@@ -376,6 +378,10 @@ func _run() -> void:
 				await _scene_heels()
 			"throwback":
 				await _scene_throwback()
+			"wall":
+				await _scene_wall()
+			"carrier":
+				await _scene_carrier()
 			_:
 				say("unknown scene %s" % s)
 	_staging = false
@@ -615,3 +621,103 @@ func _scene_throwback() -> void:
 	_clock.text = ("the thrown widow latches onto %s at %.2f s after their throw" % [_name(P), since]) if took else "the widow missed %s" % _name(P)
 	await _wait(1.5)
 	_event("throwback", "end")
+
+
+# The close scenes' view: the same height, a narrower lens, from the side given, so a wall stays behind the thrower.
+func _aim_close(at: Vector3, from: Vector3) -> void:
+	var back := Vector3(from.x, 0.0, from.z).normalized()
+	_cam.fov = 30.0
+	_cam.global_position = at + Vector3(0.0, 13.0, 0.0) + back * 9.5
+	_cam.look_at(at, Vector3.UP)
+
+
+# A thrown device watched for 2.5 s: back on its own thrower, or where it went instead. The throw lands a frame
+# or more after the press, so it first waits for the device to leave its thrower.
+func _back_on(scene: String, d, p) -> void:
+	var left: bool = await _watch(func(): return _state(d) != "Attached" or d.attached_to != p, 1.0)
+	_event(scene, "left the thrower" if left else "never left", "%s; %s" % [_name(p), _dev_note(d)])
+	if not left:
+		_clock.text = "the throw never left %s" % _name(p)
+		await _wait(1.5)
+		return
+	var back: bool = await _watch(func(): return d.attached_to == p and _state(d) == "Attached", 2.5)
+	var since := float(Engine.get_physics_frames() - _throw_frame) / Engine.physics_ticks_per_second
+	_event(scene, "back on the thrower" if back else "not back", "%s at %.2f s; %s" % [_name(p), since, _dev_note(d)])
+	_throw_frame = -1
+	_clock.text = ("the spider is back on %s %.2f s after the throw" % [_name(p), since]) if back 		else "the spider stays off %s for 2.5 s" % _name(p)
+	await _wait(1.5)
+
+
+# The nearest collider at 1 m up from the stage's centre, in 16 directions, players and devices left out.
+func _wall_from(c: Vector3) -> Dictionary:
+	var space := get_viewport().world_3d.direct_space_state
+	var skip: Array = []
+	for p in _players():
+		skip.append(p.get_rid())
+	for d in _devices():
+		skip.append(d.get_rid())
+	var best := {}
+	var best_d := INF
+	for k in 16:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 16.0)
+		var q := PhysicsRayQueryParameters3D.create(c + Vector3.UP, c + Vector3.UP + dir * 20.0)
+		q.exclude = skip
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty() and _flat(hit["position"], c) < best_d:
+			best_d = _flat(hit["position"], c)
+			best = hit
+	return best
+
+
+# A throw stopped by a wall right in front: what keeps the spider off its thrower as it comes back is the thrown
+# state's 0.5 s exception for the thrower.
+func _scene_wall() -> void:
+	var P = _cast["P"]
+	var a = _devices()[0]
+	var b = _devices()[1]
+	_title.text = "5. A spider thrown into a wall at 1 m"
+	_sub.text = "%s throws the spider on their back into the wall right in front of them." % _name(P)
+	await _reset()
+	_bench(["X", "S", "Q"])
+	b.state_machine.transition_to(&"Idle")
+	_place_dev(b, _far_points(1)[0])
+	var hit := _wall_from(_c)
+	if hit.is_empty():
+		say("WARN: no wall within 20 m of the stage; the wall scene is skipped")
+		return
+	var wall: Vector3 = hit["position"]
+	var out := Vector3(hit["normal"].x, 0.0, hit["normal"].z).normalized()
+	var stand: Vector3 = wall + out * 1.0
+	_place(P, stand, -out)
+	_aim_close(stand, out)
+	await get_tree().physics_frame
+	_event("wall", "start", "%.1f m from the wall" % _flat(stand, wall))
+	await _latch(a, P, out)
+	await _wait(0.6)
+	_throw("wall", P, wall)
+	await _back_on("wall", a, P)
+	_event("wall", "end")
+
+
+# The same at 6-8 with a player in the way: the one 1 m in front already carries the widow, so the thrown spider
+# can't take them.
+func _scene_carrier() -> void:
+	var P = _cast["P"]
+	var Q = _cast["Q"]
+	var a = _devices()[0]
+	var b = _devices()[1]
+	_title.text = "6. A spider thrown into a carrier at 1 m"
+	_sub.text = "%s throws their spider at %s, 1 m in front, who already carries the widow (black)." % [_name(P), _name(Q)]
+	await _reset()
+	_bench(["X", "S"])
+	_place(P, _c - _u * 0.5, _u)
+	_place(Q, _c + _u * 0.5, -_u)
+	_aim_close(_c, Vector3.BACK)
+	await get_tree().physics_frame
+	_event("carrier", "start")
+	await _latch(a, P, -_u)
+	await _latch(b, Q, _u)
+	await _wait(0.6)
+	_throw("carrier", P, Q.global_position)
+	await _back_on("carrier", a, P)
+	_event("carrier", "end")

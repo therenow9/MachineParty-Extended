@@ -392,12 +392,20 @@ diff --git a/minigames/knife_at_the_office/scripts/knife_at_the_office.gd b/mini
  			continue
  		player.player_name_label.animation_player.play("hide name")
  	anim_projector_hide_hunt.play("loop")
-@@ -265,25 +543,70 @@ func request_item_find_rpc(_network_id: int):
+@@ -265,25 +543,72 @@ func request_item_find_rpc(_network_id: int):
  
  	containers_searched += 1
  
--	if GameManager.local_game:
--
++	var hit: bool = containers_searched == guaranteed_search_result
++
++	# The couch at every count, before the room's test: search_result_rpc is call_remote, and the couch's
++	# offline peer runs no broadcast, so only this direct call reaches the searcher.
+ 	if GameManager.local_game:
+ 
++		players[_network_id].search_result_rpc(hit)
++
++		return
++
 +	# A mixed room runs the game's broadcast.
 +	if not NetworkManager.mp8_room_extended():
  		if containers_searched == guaranteed_search_result:
@@ -405,15 +413,8 @@ diff --git a/minigames/knife_at_the_office/scripts/knife_at_the_office.gd b/mini
 +			players[_network_id].search_result_rpc.rpc(true)
  		else:
 -			players[_network_id].search_result_rpc(false)
+-
 +			players[_network_id].search_result_rpc.rpc(false)
-+		return
-+
-+	var hit: bool = containers_searched == guaranteed_search_result
-+
-+	if GameManager.local_game:
-+
-+		players[_network_id].search_result_rpc(hit)
- 
  		return
  
 -	if containers_searched == guaranteed_search_result:
@@ -471,7 +472,7 @@ diff --git a/minigames/knife_at_the_office/scripts/knife_at_the_office.gd b/mini
  	if not infected_players.has(_network_id):
  		infected_players.append(_network_id)
  
-@@ -342,3 +665,58 @@ func _on_countdown_expired():
+@@ -342,3 +667,58 @@ func _on_countdown_expired():
  		player.set_active_rpc.rpc(true)
  
  	state_machine.transition_to_rpc.rpc(&"Play")

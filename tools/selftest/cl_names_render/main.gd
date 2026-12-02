@@ -4,11 +4,12 @@ extends Node
 # owner's picks, and the main menu's Options alternative; the picked variant moves
 # into couch_lobby's name_panel.gd. Headless it logs each seat's name box and its gap
 # to the next seat; windowed it also saves shots to
-# %TEMP%/machine-party-tests/cl_names_render/<setup>_<lang>/. CL_NAMES_LOCALE=ZHS|ZHT
+# %TEMP%/machine-party-tests/cl_names_render/<setup>_<lang>/. CL_NAMES_LOCALE=ZHS|ZHT|ES|ES_ES
 # sets the game's language and shoots a subset; CL_NAMES_RENDER=menu shoots only the Options; =page the shipped Saved names page restyled into each candidate size; =built the shipped list and Options page;
 # =pencil every seat on the shipped list, half on the pencil; =layout the shipped outfit view
 # (cards clear of each other and of LEAVE, icons at least their own size), the list and the letters.
-# =built also shoots LEAVE unlit and lit in an empty lobby.
+# =built also shoots LEAVE unlit and lit in an empty lobby. =open the join's list after two seats took names,
+# one shot per place it could open.
 
 const LOBBY := "res://scenes/local_lobby/local_lobby.tscn"
 const MAIN_MENU := "res://scenes/main_menu/main_menu.tscn"
@@ -74,10 +75,10 @@ func _mod_ready(loader) -> void:
 
 static func lang_of(raw: String) -> String:
 	var v := raw.to_upper()
-	return v if v == "ZHS" or v == "ZHT" else "EN"
+	return v if v in ["ZHS", "ZHT", "ES", "ES_ES"] else "EN"
 
-func pick(en: String, zhs: String, zht: String) -> String:
-	return zhs if lang == "ZHS" else (zht if lang == "ZHT" else en)
+func pick(en: String, zhs: String, zht: String, es: String, es_es: String) -> String:
+	return {"ZHS": zhs, "ZHT": zht, "ES": es, "ES_ES": es_es}.get(lang, en)
 
 func _run() -> void:
 	await get_tree().create_timer(1.0).timeout
@@ -130,6 +131,10 @@ func _run() -> void:
 		await _layout_shots()
 		finish()
 		return
+	if OS.get_environment("CL_NAMES_RENDER") == "open":
+		await _open_shots()
+		finish()
+		return
 
 	for v in (LISTS if full else [LISTS[0]]):
 		for i in controls.size():
@@ -157,6 +162,54 @@ func _run() -> void:
 		_clear(i)
 	await _menu()
 	finish()
+
+# Where a join's list opens once two seats confirmed the two most recent names: each other seat's shipped list
+# reordered and lit per shot. a the pencil (as shipped); b the first free name, centred (b_top: list at its
+# top); c the taken names after the free ones; d the taken names left out (c_end, d_end: at the last name).
+const OPEN_TAKEN := ["MAYA", "ALEX"]
+
+func _open_shots() -> void:
+	var store = _loader.registry("couch_lobby").get("names")
+	ok("the names store is up", store != null)
+	if store == null:
+		return
+	var kept: Array = store.names.duplicate()
+	var persist: bool = store.persist
+	store.persist = false
+	store.names = OPEN_TAKEN + SAVED.filter(func(n): return not OPEN_TAKEN.has(n))
+	for i in controls.size():
+		lobby.leave(i)
+	await frames(5)
+	for i in controls.size():
+		if i == KEYBOARD_SEAT:
+			lobby.join(-1, false)
+		else:
+			lobby.join(20 + i, true)
+	await frames(10)
+	controls[0]._on_name_confirmed(OPEN_TAKEN[1])
+	controls[1]._on_name_confirmed(OPEN_TAKEN[0])
+	await frames(5)
+	store.names = OPEN_TAKEN + SAVED.filter(func(n): return not OPEN_TAKEN.has(n))
+	await frames(3)
+	for v in ["a_pencil", "b_first_free", "b_top", "c_taken_last", "d_taken_hidden", "c_end", "d_end"]:
+		for i in range(2, controls.size()):
+			var panel = controls[i].get_node_or_null("CouchLobbyNamePanel")
+			if panel == null or panel._list == null:
+				continue
+			var used: Array = panel.in_use()
+			var free: Array = store.names.filter(func(n): return not used.has(n))
+			var taken: Array = store.names.filter(func(n): return used.has(n))
+			panel._items = [""] + (store.names if v[0] in ["a", "b"] else free + taken if v[0] == "c" else free)
+			panel._lit = panel.next_row(panel._items, used, 0, 1) if v[0] == "b" else 0
+			if v.ends_with("_end"):
+				panel._lit = panel.next_row(panel._items, used, panel._items.size(), -1)
+			panel._first = 0 if v == "b_top" else panel.first_row(panel._items.size(), panel._lit)
+			panel._build()
+		ok("open %s: seats 2+ on their lists, %s taken" % [v, str(controls[2].get_node("CouchLobbyNamePanel").in_use())],
+			range(2, controls.size()).all(func(i): return controls[i].name_entry_selector.get_node_or_null("CouchLobbyNameList") != null))
+		await _shot("open_" + v)
+	store.names = kept
+	store.persist = persist
 
 # The shipped list and Options page, not the prototypes: every seat on its list,
 # seat 1 confirmed so the others show its name dimmed, then the Options page with one name marked.
@@ -208,6 +261,12 @@ func _built() -> void:
 			b.grab_focus()
 			helper._delete_step("ALEX", true)
 		await _shot("built_options_page")
+		# The widest case: a pad's mark on the widest 7-letter name.
+		var wide: Button = helper._name_button("WWWWWWW")
+		if wide:
+			wide.grab_focus()
+			helper._delete_step("WWWWWWW", true)
+		await _shot("built_options_page_wide")
 		menu.current_back_button.pressed.emit()
 	store.names = kept
 	store.persist = persist
@@ -393,12 +452,12 @@ func _row(v: Dictionary, item: String, is_pencil: bool, lit: bool, keyboard: boo
 		icon.self_modulate.a = a
 		row.add_child(icon)
 		if v["label"]:
-			row.add_child(_label(pick("NEW NAME", "新名字", "新名字"), v["font"], a, Color.WHITE))
+			row.add_child(_label(pick("NEW NAME", "新名字", "新名字", "NOMBRE NUEVO", "NOMBRE NUEVO"), v["font"], a, Color.WHITE))
 		return row
 	var text := item
 	var color := Color.WHITE
 	if delete_mode == "text":
-		text = pick("DELETE?", "删除？", "刪除？")
+		text = pick("DELETE?", "删除？", "刪除？", "¿BORRAR?", "¿BORRAR?")
 		color = RED
 	elif delete_mode == "tint":
 		color = RED
@@ -640,7 +699,7 @@ func _menu() -> void:
 	ok("the Options language row is found", language != null)
 	if language == null:
 		return
-	var saved := _menu_button(language, pick("Saved names", "已保存的名字", "已儲存的名字"))
+	var saved := _menu_button(language, pick("Saved names", "已保存的名字", "已儲存的名字", "Nombres guardados", "Nombres guardados"))
 	language.add_sibling(saved)
 	saved.name = "SavedNamesButton"
 	await frames(3)
@@ -656,7 +715,7 @@ func _menu() -> void:
 	var list := VBoxContainer.new()
 	list.name = "ProtoSavedNames"
 	rows.add_child(list)
-	var title := _menu_button(language, pick("Saved names", "已保存的名字", "已儲存的名字"))
+	var title := _menu_button(language, pick("Saved names", "已保存的名字", "已儲存的名字", "Nombres guardados", "Nombres guardados"))
 	title.disabled = true
 	list.add_child(title)
 	var buttons := []
@@ -664,11 +723,11 @@ func _menu() -> void:
 		var b := _menu_button(language, "  " + n)
 		list.add_child(b)
 		buttons.append(b)
-	list.add_child(_menu_button(language, pick("X Delete   B Back", "X 删除   B 返回", "X 刪除   B 返回")))
+	list.add_child(_menu_button(language, pick("X Delete   B Back", "X 删除   B 返回", "X 刪除   B 返回", "X Borrar   B Atrás", "X Borrar   B Atrás")))
 	await frames(3)
 	buttons[1].grab_focus()
 	await _shot("menu_saved_names")
-	buttons[1].text = "  " + SAVED[1] + "  " + pick("X again: delete", "再按 X 删除", "再按 X 刪除")
+	buttons[1].text = "  " + SAVED[1] + "  " + pick("X again: delete", "再按 X 删除", "再按 X 刪除", "X otra vez: borrar", "X otra vez: borrar")
 	buttons[1].add_theme_color_override("font_focus_color", RED)
 	buttons[1].add_theme_color_override("font_color", RED)
 	await _shot("menu_saved_names_confirm")

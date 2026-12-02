@@ -1,6 +1,7 @@
-# Checks every NetworkManager.mp8_text(en, zhs, zht) call in patch\: three string literals (or a
-# String const of the same file), none empty, Chinese in the ZHS and ZHT slots and none in the EN slot, and
-# the same % specifiers in the same order and the same number of \n in all three. A triple that differs
+# Checks every NetworkManager.mp8_text(en, zhs, zht, es, es_es) call in patch\: five string literals (or a
+# String const of the same file), none empty; Chinese in the ZHS and ZHT slots and in no other; the two
+# Spanish slots not a copy of EN unless the word is the same in Spanish ($sameInSpanish); and the same %
+# specifiers in the same order and the same number of \n in all five. A language whose shape differs
 # formats to an error and an empty label with nothing in the log. Exits 1 on any failure.
 param(
     [string]$Vanilla = '',
@@ -14,6 +15,7 @@ if (-not (Test-Path -LiteralPath $Patched -PathType Container)) { throw "Missing
 
 $cjk = '[㐀-鿿＀-￯　-〿]'
 $spec = '%[-+ 0#]*[0-9*]*(\.[0-9*]+)?[sdifxXcvo%]'
+$sameInSpanish = @('NORMAL')
 
 # The arguments of the call whose "(" is at $open, split at depth 0; $null if the call never closes.
 function Get-Arguments([string]$Text, [int]$Open) {
@@ -49,7 +51,7 @@ foreach ($file in Get-ChildItem -LiteralPath $Patched -Recurse -Filter '*.gd' -F
         $n = ($text.Substring(0, $m.Index) -split "`n").Count
         $calls++
         $arguments = Get-Arguments $text ($m.Index + $m.Length - 1)
-        if ($null -eq $arguments -or $arguments.Count -ne 3) { $out.Add("  :$n not three arguments"); continue }
+        if ($null -eq $arguments -or $arguments.Count -ne 5) { $out.Add("  :$n not five arguments"); continue }
         $values = @()
         foreach ($a in $arguments) {
             $a = $a.Trim()
@@ -61,14 +63,18 @@ foreach ($file in Get-ChildItem -LiteralPath $Patched -Recurse -Filter '*.gd' -F
             $values += $null
         }
         if ($values -contains $null) { $out.Add("  :$n an argument is not a string literal or a String const of this file"); continue }
-        $en, $zhs, $zht = $values
+        $en, $zhs, $zht, $es, $esEs = $values
         if ($values | Where-Object { $_.Trim() -eq '' }) { $out.Add("  :$n an empty string") }
         if ($en -match $cjk) { $out.Add("  :$n Chinese in the EN slot: $en") }
         if ($zhs -notmatch $cjk) { $out.Add("  :$n no Chinese in the ZHS slot: $zhs") }
         if ($zht -notmatch $cjk) { $out.Add("  :$n no Chinese in the ZHT slot: $zht") }
+        foreach ($pair in @(@('ES', $es), @('ES_ES', $esEs))) {
+            if ($pair[1] -match $cjk) { $out.Add("  :$n Chinese in the $($pair[0]) slot: $($pair[1])") }
+            if ($pair[1] -ceq $en -and $sameInSpanish -cnotcontains $en) { $out.Add("  :$n the $($pair[0]) slot is EN's: $en") }
+        }
         $want = ([regex]::Matches($en, $spec) | ForEach-Object Value) -join ' '
         $lines = ([regex]::Matches($en, '\\n')).Count
-        foreach ($pair in @(@('ZHS', $zhs), @('ZHT', $zht))) {
+        foreach ($pair in @(@('ZHS', $zhs), @('ZHT', $zht), @('ES', $es), @('ES_ES', $esEs))) {
             $got = ([regex]::Matches($pair[1], $spec) | ForEach-Object Value) -join ' '
             if ($got -cne $want) { $out.Add("  :$n $($pair[0]) specifiers '$got', EN '$want'") }
             if (([regex]::Matches($pair[1], '\\n')).Count -ne $lines) { $out.Add("  :$n $($pair[0]) line breaks differ from EN's $lines") }

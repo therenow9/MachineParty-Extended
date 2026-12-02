@@ -1,0 +1,1 @@
+{ "id": "ob_repro", "name": "Offline Bots panel repro", "version": "0.0.1", "entry": "main.gd", "priority": 99, "requires": [] }

@@ -22,6 +22,16 @@ extends Node
 # ";tmstage=0+2,6/3+7" stages Table Manners' shots instead, for the renders (_table_stage): one list per load, each
 # entry a seat or seats caught in that order; ";tmcam=game/close" films each load from the game's camera or from
 # closer on the coach.
+# ";tmclear=1" measures Table Manners' seats instead, in each load (_table_clear): arms against a neighbour's legs
+# in the eating, paused and finished poses, then ";tmdead=all/0+1" (one list per load, all by default) in the
+# death pose, each against the others' peas; PT_SHOTS=<dir> in the environment saves stills of each pose.
+# ";tmopt=game/space/knee/space+knee+fade" applies one candidate per load first (_table_options): each row
+# spread evenly from TM_SPACE_FRONT (or space<z>) to TM_SPACE_BACK, the right hand held on the player's own
+# right knee by the game's own IK, the fallen bodies faded as Debris Platforms' compactor fades; space+keep2
+# leaves a row of 2 at the game's two places. stagger<d> moves the right side (+x) d m along z; across moves each
+# right seat until its plate's z is its row partner's. Every tmclear load logs each row's plates across the table.
+# ";ftie=1" stages a tie at The Filter's cut in its first round above 4 players (_filter_tie) and, with
+# PT_SHOTS=<dir>, saves the round's end as built and with each candidate way of showing the tied wrong sorts.
 # ";look=hi" renders 3D at the window's size for the trailer's look test: the root window scales canvas items
 # instead of the game's 960x540 viewport, and each SubViewport (the split-screen tiles) is scaled by the same factor.
 # Movie Maker keeps the size it started at and records only the top-left corner of that, so with MP_LOOK_STILLS=<dir>
@@ -82,6 +92,7 @@ var _loader
 var _roller: GDScript
 var _outfits: GDScript
 var _frame_log_script: GDScript
+var _tm_opt := "game"
 var _filled_lobby: Node
 
 var _launch: Dictionary = {}
@@ -296,7 +307,7 @@ func _wanted(names: PackedStringArray) -> Array:
 static func parse_launch(text: String) -> Dictionary:
 	if text.strip_edges().is_empty():
 		return {}
-	var out := {"ok": true, "error": "", "minigame": "", "mode": "split", "bots": MAX_BOTS, "headless_join": -1, "auto": 0, "drop": 0, "stall": AUTO_STALL_SEC, "grace": AUTO_GRACE_SEC, "catches": false, "throwtest": false, "fp": false, "look": "native", "difficulty": -1, "tmstage": "", "tmcam": ""}
+	var out := {"ok": true, "error": "", "minigame": "", "mode": "split", "bots": MAX_BOTS, "headless_join": -1, "auto": 0, "drop": 0, "stall": AUTO_STALL_SEC, "grace": AUTO_GRACE_SEC, "catches": false, "throwtest": false, "fp": false, "look": "native", "difficulty": -1, "tmstage": "", "tmcam": "", "tmclear": false, "tmdead": "all", "tmopt": "game", "ftie": false, "ownlobby": false}
 	for part in text.split(";", false):
 		var kv: PackedStringArray = part.split("=", true, 1)
 		var key: String = kv[0].strip_edges()
@@ -323,6 +334,16 @@ static func parse_launch(text: String) -> Dictionary:
 			out["tmstage"] = val
 		elif key == "tmcam" and Array(val.split("/")).all(func(c): return c == "game" or c == "close"):
 			out["tmcam"] = val
+		elif key == "tmclear" and val == "1":
+			out["tmclear"] = true
+		elif key == "ftie" and val == "1":
+			out["ftie"] = true
+		elif key == "ownlobby" and val == "1":
+			out["ownlobby"] = true
+		elif key == "tmopt" and Array(val.split("/")).all(func(g): return Array(g.split("+")).all(func(o): return o == "game" or o == "fade" or o == "keep2" or o == "across" or (o.begins_with("stagger") and o.trim_prefix("stagger").is_valid_float()) or (o.begins_with("space") and (o == "space" or o.trim_prefix("space").is_valid_float())) or (o.begins_with("knee") and (o == "knee" or o.trim_prefix("knee").is_valid_float())))):
+			out["tmopt"] = val
+		elif key == "tmdead" and Array(val.split("/")).all(func(g): return g == "all" or Array(g.split("+")).all(func(x): return x.is_valid_int())):
+			out["tmdead"] = val
 		elif key == "throwtest" and val == "1":
 			out["throwtest"] = true
 		elif key == "fp" and val == "1":
@@ -475,7 +496,7 @@ func _trace_minigame_end() -> void:
 		mg.minigame_finished.connect(func(_id): _trace("minigame_finished"))
 		mg.tree_exiting.connect(func(): _trace("the old minigame leaves the tree"))
 		if _launch.get("catches", false) and not _catches_running and mg.get("coach_handler") != null:
-			_check_table_catches(mg, PlayerManager.player_presences.size())
+			_unawaited("Table Manners forced catches", _check_table_catches.bind(mg, PlayerManager.player_presences.size()))
 
 func _trace(what: String) -> void:
 	_log_line("trace: %s, frame %d, physics frame %d" % [what, Engine.get_process_frames(), Engine.get_physics_frames()])
@@ -564,6 +585,9 @@ func _drive_lobby() -> void:
 	if _launch["headless_join"] >= 0 and _joined_lobby != lobby:
 		_joined_lobby = lobby
 		lobby.join(_launch["headless_join"], true)
+		return
+	# ownlobby=1: the owner names, dresses and readies; the bots fill on that ready and the game's countdown starts.
+	if _launch.get("ownlobby", false):
 		return
 	var seat: int = _human_seat(lobby)
 	if seat < 0:
@@ -788,6 +812,10 @@ func _drive_auto(delta: float) -> void:
 			_auto_done_usec = now
 		if not str(_launch.get("tmstage", "")).is_empty() and mg.get("coach_handler") != null:
 			_table_stage(mg, _auto_loads - 1)
+		elif _launch.get("tmclear", false) and mg.get("coach_handler") != null:
+			_table_clear(mg, _auto_loads - 1)
+		elif _launch.get("ftie", false) and mg.get("_mp8_wrong") != null:
+			_filter_tie(mg)
 	if is_instance_valid(mg) and mg is Node:
 		_drive_fake_seat(mg, delta)
 		_walk_to_house(mg, now)
@@ -911,6 +939,7 @@ func _finish_launch(quit := true) -> void:
 			f.close()
 	var config_after = FileAccess.get_file_as_string(BOTS_CONFIG) if FileAccess.file_exists(BOTS_CONFIG) else null
 	ok("Offline Bots' config put back as it was at launch", config_after == _config_before, [_config_before, config_after])
+	_fail_unfinished()
 	say("DONE fails=%d" % fails)
 	if quit:
 		get_tree().quit()
@@ -945,6 +974,20 @@ func ok(label: String, cond, extra = "") -> void:
 	if not cond: fails += 1
 	say("%s %s  %s" % ["PASS" if cond else "FAIL", label, str(extra)])
 
+# Checks started without await, by name, while they run: one still waiting when DONE is written would print no row
+# and count no failure, so DONE fails it first.
+var _inflight: Dictionary = {}
+
+func _unawaited(check_name: String, check: Callable) -> void:
+	_inflight[check_name] = _inflight.get(check_name, 0) + 1
+	await check.call()
+	_inflight[check_name] -= 1
+	if _inflight[check_name] <= 0:
+		_inflight.erase(check_name)
+
+func _fail_unfinished() -> void:
+	ok("every check started without await reported before DONE", _inflight.is_empty(), _inflight)
+
 func _check() -> void:
 	await get_tree().create_timer(1.0).timeout
 	var brain := get_tree().root.get_node_or_null(BOTS_BRAIN)
@@ -962,7 +1005,17 @@ func _check() -> void:
 		for slot in [1, 2]:
 			var pool: Array = _roller.glasses if slot == 1 else _roller.colors
 			var vals := outfits.map(func(o): return o[slot])
-			ok("slot %d uses every item of ours" % slot, pool.all(func(x): return vals.has(x)), vals)
+			# One roll of 7 outfits can't wear more glasses than it has seats, and More Cosmetics has more,
+			# so the pool is counted across ten rolls of 7.
+			var seen: Dictionary = {}
+			for v in vals: seen[v] = true
+			for roll in 9:
+				var more: Array = []
+				for i in 7:
+					more.append(_roller.roll_outfit(more))
+				for o in more: seen[o[slot]] = true
+			ok("slot %d uses every item of ours across ten rolls of 7" % slot, pool.all(func(x): return seen.has(x)),
+				pool.filter(func(x): return not seen.has(x)))
 			ok("slot %d holds only our items" % slot, vals.all(func(v): return pool.has(v) or (slot == 1 and v == "none")), vals)
 		ok("a glasses-blocking hat only without glasses",
 			outfits.all(func(o): return o[1] == "none" or not _roller.no_glasses_hats.has(o[0])), outfits)
@@ -1000,6 +1053,7 @@ func _check() -> void:
 	_check_launch_rules()
 	if _launch.is_empty():
 		await _check_install_log()
+		_fail_unfinished()
 		say("DONE fails=%d" % fails)
 		get_tree().quit()
 	else:
@@ -1049,6 +1103,11 @@ func _check_launch_rules() -> void:
 	ok("MP_LAUNCH: look=hi reads, native by default", parse_launch("minigame=ChiselGauntlet;look=hi")["look"] == "hi" and parse_launch("minigame=ChiselGauntlet")["look"] == "native" and parse_launch("minigame=ChiselGauntlet;look=4k")["ok"] == false)
 	ok("MP_LAUNCH: difficulty reads, off by default", parse_launch("minigame=DuckHunt;difficulty=hard")["difficulty"] == 2 and parse_launch("minigame=DuckHunt;difficulty=easy")["difficulty"] == 0 and short["difficulty"] == -1, short)
 	ok("MP_LAUNCH: catches=1 reads, off by default", parse_launch("minigame=GreenPea;catches=1")["catches"] == true and parse_launch("minigame=GreenPea")["catches"] == false)
+	var tm := parse_launch("minigame=GreenPea;tmclear=1;tmdead=all/0+5;tmopt=game/space1.6+knee+fade/space1.6+keep2/stagger0.13/across")
+	ok("MP_LAUNCH: tmclear, tmdead and tmopt read", tm.get("ok") == true and tm["tmclear"] == true and tm["tmdead"] == "all/0+5" and tm["tmopt"] == "game/space1.6+knee+fade/space1.6+keep2/stagger0.13/across", tm)
+	ok("MP_LAUNCH: tmopt and tmdead refuse what they don't know, ftie=1 reads",
+		parse_launch("minigame=GreenPea;tmopt=arm30")["ok"] == false and parse_launch("minigame=GreenPea;tmdead=front")["ok"] == false
+		and parse_launch("minigame=BurnRecycle;ftie=1")["ftie"] == true and short["ftie"] == false and short["tmopt"] == "game", short)
 	ok("MP_LAUNCH: stall reads, %d s by default" % AUTO_STALL_SEC, parse_launch("minigame=DuckHunt;auto=1;stall=45")["stall"] == 45 and auto["stall"] == AUTO_STALL_SEC, auto)
 	ok("MP_LAUNCH: grace reads, 0 allowed, %d s by default" % AUTO_GRACE_SEC, parse_launch("minigame=DuckHunt;auto=2;grace=0")["grace"] == 0 and auto["grace"] == AUTO_GRACE_SEC, auto)
 	var hold: Dictionary = parse_launch("minigame=Lobby;auto=1;grace=8")
@@ -1227,6 +1286,7 @@ func _check_launch() -> void:
 		for i in 2: await get_tree().process_frame
 		after = _said.slice(said).filter(func(l): return l.begins_with("pad %d, seat after:" % dev))
 		ok("a pad's drop is logged with the seat disconnected after", after.size() == 1 and after[0].contains("DISCONNECTED"), after)
+		_check_presences_adopted()
 		await _check_reconnect(seat[0], dev)
 	else:
 		say("NOTE no seat status here (Overtime's mp8_local_status_text is the fork's): the pad-log status checks skipped")
@@ -1237,6 +1297,7 @@ func _check_launch() -> void:
 		await _check_tile_views(game.get("minigame"))
 	if _launch_id == Globals.MinigameIdentifier.KnifeAtTheOffice:
 		await _check_hunt_names(game.get("minigame"), presences.size())
+		await _check_live_search(game.get("minigame"), presences.size())
 	await get_tree().create_timer(2.5).timeout
 	var path: String = _frame_log.path if _frame_log != null else ""
 	var lines: Array = Array(FileAccess.get_file_as_string(path).split("\n", false)) if not path.is_empty() else []
@@ -1301,6 +1362,27 @@ func _check_omni_shadows(mg, mg_name: String, n: int) -> void:
 			glows.size() == n and lit.is_empty() and beams_shadowed,
 			{"glows": glows.size(), "shadowed": lit.map(func(l): return mg.get_path_to(l)), "beams_shadowed": beams_shadowed})
 
+# The needle's path on the live round, through the game's own player script: search number guaranteed_search_result
+# hands the searcher the item (search_result_rpc, call_remote), and the find starts the hunt. Run after the hunt
+# names check, which restores what it changes; the counter is reset in the same frame, so no bot search lands between.
+func _check_live_search(mg, n: int) -> void:
+	if not is_instance_valid(mg):
+		return
+	if mg.hunting_phase or not mg.infected_players.is_empty():
+		ok("Inside Job at %d: nobody has the item before the live search check" % n, false,
+			{"hunting": mg.hunting_phase, "infected": mg.infected_players})
+		return
+	var nid: int = mg.players.keys()[0]
+	var searcher = mg.players[nid]
+	var target: int = mg.guaranteed_search_result
+	mg.containers_searched = 0
+	for i in target:
+		mg.request_item_find_rpc(nid)
+	var holds: bool = searcher.has_item
+	var hunting: bool = await _wait(func(): return is_instance_valid(mg) and mg.hunting_phase, 5.0)
+	ok("Inside Job at %d: %d searches hand the first player the item, and the hunt starts" % [n, target],
+		holds and hunting, {"has_item": holds, "hunting": hunting})
+
 # 8 Player Support 0.9.0: a local hunt hides every name over a head, the syringe holder's too. Calls the hunt's
 # start directly with the first player marked infected, so it runs after the tile checks: the music, the projector
 # loop and the uninfected cameras' 3 s zoom start with it.
@@ -1346,6 +1428,147 @@ func _check_wrong_way_arms(mg, n: int, rails_hidden: bool) -> void:
 	await get_tree().create_timer(1.0).timeout
 	off = mg.player_characters.values().filter(wrong)
 	ok("Wrong Way: a second into the run the hand IKs are still %s" % state, off.is_empty(), said.call(off))
+
+# Debris Platforms' compactor fade. At 5-8 a slammed press fades while it covers part of a living
+# player's deck from the camera, and turns solid 0.5 s after the last of them dies; a press in front
+# of nobody stays solid. At 1-4 the game's slam never fades. Which press covers which deck is measured here
+# with rays of the test's own, each press lowered to its slam height for two physics frames, its kill off.
+const DEBRIS_SLAM_Y := 1.355
+const DEBRIS_FADED := 0.7
+
+func _check_debris_fade(mg, n: int) -> void:
+	if not await _wait(func(): return is_instance_valid(mg) and mg.junk_handler.active, 120.0):
+		ok("Debris Platforms fade: play starts", false)
+		return
+	await get_tree().create_timer(1.0).timeout
+	if not is_instance_valid(mg):
+		return
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var held: Array = mg.platforms.filter(func(d): return d.visible and _debris_owner(mg, d) != null)
+	if cam == null or held.size() < 3:
+		ok("Debris Platforms fade: a camera and three living decks", false, [cam, held.size()])
+		return
+	held.sort_custom(func(a, b): return a.global_position.distance_to(cam.global_position) < b.global_position.distance_to(cam.global_position))
+	if n <= 4:
+		# A press that covers a living deck, so only the 1-4 gate can keep it solid.
+		var over = null
+		for d in held:
+			var cv: Dictionary = await _debris_cover(mg, d, cam, held)
+			say("Debris Platforms fade: deck %d covers %s" % [mg.platforms.find(d), cv.keys().map(func(e): return "%d (%d of 50)" % [mg.platforms.find(e), cv[e]])])
+			if over == null and not cv.is_empty():
+				over = d
+		if over == null:
+			say("Debris Platforms fade: at %d seats no press covers a living deck; the 1-4 row is not run" % n)
+			return
+		over.collapse_rpc.rpc()
+		await get_tree().create_timer(1.6).timeout
+		var t: float = _debris_alpha(over.compactor)
+		ok("Debris Platforms: at %d seats a slammed press over a living deck stays solid (the game's slam, deck %d)" % [n, mg.platforms.find(over)], t == 0.0, t)
+		return
+	# What each press would cover once slammed: deck -> {covered deck: points}.
+	var cover := {}
+	for d in held:
+		cover[d] = await _debris_cover(mg, d, cam, held)
+	# The press covering the most: a press that only grazes a deck's rim can lose it to the camera's sway.
+	var front = null
+	var back = null
+	var most := 0
+	for d in held:
+		var pts: int = cover[d].values().reduce(func(a, b): return a + b, 0)
+		if pts > most:
+			most = pts
+			front = d
+	for i in range(held.size() - 1, -1, -1):
+		var d = held[i]
+		if back == null and d != front and cover[d].is_empty() and not (front != null and cover[front].has(d)):
+			back = d
+	say("Debris Platforms fade: covers %s" % ", ".join(held.map(func(d): return "deck %d over %s" % [mg.platforms.find(d),
+		cover[d].keys().map(func(e): return "%d (%d of 50)" % [mg.platforms.find(e), cover[d][e]])])))
+	if front == null or back == null:
+		ok("Debris Platforms fade: a press over a living deck and one over none", false, [front, back])
+		return
+	var behind: Array = cover[front].keys()
+	front.collapse_rpc.rpc()
+	back.collapse_rpc.rpc()
+	await get_tree().create_timer(1.6).timeout
+	var tf: float = _debris_alpha(front.compactor)
+	var tb: float = _debris_alpha(back.compactor)
+	ok("Debris Platforms: at %d seats a press over a living player's deck fades (deck %d over %s)" % [n, mg.platforms.find(front),
+		behind.map(func(e): return mg.platforms.find(e))], is_equal_approx(tf, DEBRIS_FADED), tf)
+	ok("Debris Platforms: at %d seats a press over no living deck stays solid (deck %d)" % [n, mg.platforms.find(back)], tb == 0.0, tb)
+	# The players behind it die under their own presses; it stays faded 0.5 s, then turns solid over 0.3 s.
+	for e in behind:
+		if e.visible:
+			e.collapse_rpc.rpc()
+	var gone := await _wait(func(): return behind.all(func(e): return _debris_owner(mg, e) == null), 3.0)
+	if not gone:
+		ok("Debris Platforms fade: the players behind the press die", false)
+		return
+	await get_tree().create_timer(0.3).timeout
+	var t_wait: float = _debris_alpha(front.compactor)
+	await get_tree().create_timer(0.9).timeout
+	var t_after: float = _debris_alpha(front.compactor)
+	ok("Debris Platforms: at %d seats the press stays faded just after the players behind it die" % n, t_wait > 0.6, t_wait)
+	ok("Debris Platforms: at %d seats it is solid again 1.2 s after they die" % n, t_after == 0.0, t_after)
+
+# The living player on a deck, or null.
+func _debris_owner(mg, d):
+	var k: int = mg.platforms.find(d)
+	for p in mg.players_node.get_children():
+		if p.visuals.visible and p.global_position.y > -50.0 and mg._mp8_nearest_platform(p.global_position) == k:
+			return p
+	return null
+
+# The highest transparency on a press's drawn meshes.
+func _debris_alpha(c: Node) -> float:
+	var t := 0.0
+	var geo: Array = c.find_children("*", "GeometryInstance3D", true, false)
+	geo.append(c)
+	for g in geo:
+		if not g is GPUParticles3D and g.layers != 0 and g.visible:
+			t = maxf(t, g.transparency)
+	return t
+
+func _debris_cover(mg, d, cam: Camera3D, held: Array) -> Dictionary:
+	var c: Node = d.compactor
+	var y0: float = c.visual.position.y
+	c.area.monitoring = false
+	c.visual.position.y = DEBRIS_SLAM_Y
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var bodies: Array = c.find_children("*", "StaticBody3D", true, false)
+	var space := cam.get_world_3d().direct_space_state
+	var r: float = mg.junk_handler.platform_radius
+	var out := {}
+	for e in held:
+		if e == d:
+			continue
+		var n := 0
+		for h in [0.0, 3.0]:
+			var pts: Array = [e.global_position + Vector3(0, h, 0)]
+			for k in 16:
+				var a := TAU * k / 16.0
+				pts.append(e.global_position + Vector3(sin(a) * r, h, cos(a) * r))
+				if k % 2 == 0:
+					pts.append(e.global_position + Vector3(sin(a) * r * 0.5, h, cos(a) * r * 0.5))
+			for to in pts:
+				var q := PhysicsRayQueryParameters3D.create(cam.global_position, to)
+				var skip: Array[RID] = []
+				for i in 8:
+					q.exclude = skip
+					var hit := space.intersect_ray(q)
+					if hit.is_empty():
+						break
+					if hit.collider in bodies:
+						n += 1
+						break
+					skip.append(hit.rid)
+		if n > 0:
+			out[e] = n
+	c.visual.position.y = y0
+	await get_tree().physics_frame
+	c.area.monitoring = true
+	return out
 
 # Debris Platforms on the couch: at 5-8 seats the decks on the 34 x 18 oval at one height, each compactor
 # hung from its deck's lift node, the stock floor collider off; at 4 seats or fewer the octagon stays.
@@ -1548,11 +1771,15 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 		if on_mp8 and mg_name == "JunkPlatform":
 			_check_debris_couch(mg, n)
 			await _check_debris_aim(mg, n)
+			await _check_debris_fade(mg, n)
 		if want_8p and mg_name == "ForkliftCertified":
 			_check_forklift_yard(mg, n)
 		if on_mp8 and mg_name == "BurnRecycle":
 			_watch_filter_rounds(mg, n)
 		if on_mp8 and mg_name == "GreenPea":
+			var m: Node = mg.player_spawn_positions
+			ok("Table Manners at %d: the game's four seats where the game puts them, the coach's own aims" % n,
+				m.get_child_count() == 4 and not mg.coach_handler.coach.mp8_seats_moved, [m.get_child_count(), range(m.get_child_count()).map(func(i): return m.get_child(i).position.z)])
 			await _check_table_catches(mg, n)
 		if on_mp8 and mg_name == "SmokeBreak":
 			await _check_smoke_toss(mg, n)
@@ -1613,6 +1840,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			if on_mp8:
 				_check_debris_couch(mg, n)
 				await _check_debris_aim(mg, n)
+				await _check_debris_fade(mg, n)
 		"BurnRecycle":
 			ok("The Filter: the players are spawned", await _wait(func(): return mg.players.size() == n, 60.0), mg.players.size())
 			var in_b: int = mg.players.values().filter(func(p): return p.global_position.z > 100.0).size()
@@ -1661,6 +1889,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 				mg.coach_handler.coach.mp8_anim_by_seat.size() == 8 and mg.coach_handler.coach.decals_by_seat_index.size() == 8,
 				[mg.coach_handler.coach.mp8_anim_by_seat, mg.coach_handler.coach.decals_by_seat_index.size()])
 			if on_mp8:
+				_check_table_rows(mg, n)
 				await _check_table_catches(mg, n)
 		"KnifeAtTheOffice":
 			ok("Inside Job: the players are spawned", await _wait(func(): return mg.players.size() == n, 60.0), mg.players.size())
@@ -1836,6 +2065,49 @@ func _down_hit(space: PhysicsDirectSpaceState3D, from: Vector3):
 # game's instant shot of the first press only. At 6+ the lone catch is a borrowed seat and the pair two seats on the
 # right that share the stock aim 3; at 8 a pair across the table follows. Each bang is measured against the head it
 # should hit (_table_watch).
+# From 5 players the table has 6 places (3 a side), from 7 all 8, each side's evenly from the build's front to its
+# back, the game's seats too; the markers fill front to back, alternating sides, so at 5 and 7 the right back is
+# the empty place. Every place keeps one chair, and the coach knows the game's seats moved, so their aims turn too.
+func _check_table_rows(mg, n: int) -> void:
+	var m: Node = mg.player_spawn_positions
+	var walls: Node = mg.get_node("pea dinner scene4/walls")
+	var chairs: Array = walls.get_children().filter(func(c): return String(c.name).begins_with("chair player") or String(c.name).begins_with("MP8Chair"))
+	var consts: Dictionary = mg.get_script().get_script_constant_map()
+	ok("Table Manners at %d: the build has its row constants" % n, consts.has("MP8_ROW_FRONT") and consts.has("MP8_ROW_BACK_SIX"))
+	if not consts.has("MP8_ROW_BACK_SIX"):
+		return
+	var front: float = mg.MP8_ROW_FRONT
+	var places: int = 6 if n <= 6 else 8
+	var back: float = mg.MP8_ROW_BACK_SIX if places == 6 else mg.MP8_ROW_BACK
+	# The game's own right seats (1 and 3) against its left ones (0 and 2), where its markers stood.
+	var game_z: Array = mg._mp8_game_z
+	var stagger: float = ((game_z[1] - game_z[0]) + (game_z[3] - game_z[2])) / 2.0
+	var bad: Array = []
+	for i in places:
+		var mk: Node3D = m.get_child(i)
+		var want := Vector2(-1.0 if i % 2 == 0 else 1.0, front - floori(i / 2.0) * (front - back) / float(places / 2 - 1) + (stagger if i % 2 == 1 else 0.0))
+		if signf(mk.position.x) != want.x or absf(mk.position.z - want.y) > 0.01:
+			bad.append([i, snappedf(mk.position.x, 0.01), snappedf(mk.position.z, 0.01), want])
+		var near: Array = chairs.filter(func(c): return signf(c.position.x) == want.x and absf(c.position.z - want.y) < 0.3)
+		if near.size() != 1:
+			bad.append([i, "chairs", near.size()])
+	ok("Table Manners at %d: %d places, %d a side evenly from z %.2f to %.2f, the right side %+.3f as the game's, filled front to back, one chair each" % [n, places, places / 2, front, back, stagger],
+		bad.is_empty(), bad)
+	# The game at 1-4 leaves each right plate 0.031-0.038 m along the table from its partner (measured).
+	# _table_plate falls back to the seat itself, which would put b152's rows at 0.000: every plate must be found.
+	var no_plate: Array = mg.player_characters.values().filter(func(p): return p.get_node_or_null(TM_PLATE) == null).map(func(p): return p.player_seat_position)
+	var across: Array = []
+	for row in _table_rows(mg.player_characters.values()):
+		if row[0] != null and row[1] != null:
+			across.append(snappedf(_table_plate(row[1]).z - _table_plate(row[0]).z, 0.001))
+	ok("Table Manners at %d: each row's plates across the table within %.2f m, the game's at 1-4" % [n, TABLE_PLATES_ACROSS],
+		no_plate.is_empty() and not across.is_empty() and across.all(func(d): return d >= 0.0 and d <= TABLE_PLATES_ACROSS), [across, "no plate at seats", no_plate])
+	ok("Table Manners at %d: a chair for each place and no more (%d)" % [n, places], chairs.size() == places, chairs.map(func(c): return [c.name, snappedf(c.position.z, 0.01)]))
+	if n % 2 == 1:
+		var empty: Node3D = m.get_child(n)
+		ok("Table Manners at %d: the empty place is the right back" % n, empty.position.x > 0.0 and absf(empty.position.z - back - stagger) < 0.01, empty.position)
+	ok("Table Manners at %d: the coach turns the game's seats' aims too" % n, mg.coach_handler.coach.mp8_seats_moved)
+
 # Runs once per launch: a headless catches=1 launch would otherwise start it from both paths.
 func _check_table_catches(mg, n: int) -> void:
 	if _catches_running or not str(_launch.get("tmstage", "")).is_empty():
@@ -1845,13 +2117,15 @@ func _check_table_catches(mg, n: int) -> void:
 		ok("Table Manners: the round starts, to force the coach's glances", false, mg.player_characters.size())
 		return
 	if n >= 6:
-		await _table_single_catch(mg, [n - 2])
-		await _table_double_catch(mg, [3, n - 1])
+		# A left seat: the double below takes two on the right.
+		await _table_single_catch(mg, [n - 2 if n % 2 == 0 else n - 1])
+		# Two on the right side: the last right seat (odd) after the game's seat 3.
+		await _table_double_catch(mg, [3, n - 1 if n % 2 == 0 else n - 2])
 		if n >= 8:
 			await _table_across_catch(mg, [4, 1])
 		await _table_double_late(mg)
 	else:
-		await _table_instant_catch(mg)
+		await _table_instant_catch(mg, [2] if n == 5 else [])
 
 func _table_single_catch(mg, prefer: Array) -> void:
 	var w := {}
@@ -1894,10 +2168,10 @@ func _table_double_catch(mg, prefer: Array) -> void:
 	var b: Array = w["bangs"]
 	var gap: float = (b[1]["t"] - b[0]["t"]) / 1000.0 if b.size() > 1 else -1.0
 	ok("Table Manners: the second bang %.2f s after the first (%.2f s)" % [gap, TABLE_NEXT_SHOT], absf(gap - TABLE_NEXT_SHOT) < 0.1, b)
-	ok("Table Manners: seats %s on one side, the second (a borrowed aim) shot within %.2f m of its head" % [str(prefer), TABLE_AIM_MISS],
-		g["seats"].slice(0, 2) == prefer and b.size() == 2 and b[1]["miss"] < TABLE_AIM_MISS, [g["seats"], b])
-	ok("Table Manners: at the second shot no head is within %.2f m of the muzzle" % TABLE_GUN_CLEAR,
-		b.size() == 2 and b[1]["clear"] > TABLE_GUN_CLEAR, b)
+	ok("Table Manners: seats %s on one side, the first (the game's aim, its seat moved) and the second (a borrowed aim) each shot within %.2f m of its head" % [str(prefer), TABLE_AIM_MISS],
+		g["seats"].slice(0, 2) == prefer and b.size() == 2 and b[0]["miss"] < TABLE_AIM_MISS and b[1]["miss"] < TABLE_AIM_MISS, [g["seats"], b])
+	ok("Table Manners: at either shot no head is within %.2f m of the muzzle" % TABLE_GUN_CLEAR,
+		b.size() == 2 and b[0]["clear"] > TABLE_GUN_CLEAR and b[1]["clear"] > TABLE_GUN_CLEAR, b)
 	_table_check_hold(w)
 	# Between the bangs the arm stays up on the right: the draw's pose is at -41 degrees and the aims lower to -70 pitch.
 	var between: Array = w["yaw"].filter(func(y): return b.size() == 2 and y[0] > b[0]["t"] and y[0] < b[1]["t"])
@@ -1928,8 +2202,8 @@ func _table_across_catch(mg, prefer: Array) -> void:
 	var gap: float = (b[1]["t"] - b[0]["t"]) / 1000.0 if b.size() > 1 else -1.0
 	ok("Table Manners: across the table, seats %s shot in catch order, the second bang %.2f s after the first (%.2f s)" % [str(prefer), gap, TABLE_SWING_NEXT],
 		g["seats"] == prefer and deaths.map(func(d): return d[0]) == g["ids"] and absf(gap - TABLE_SWING_NEXT) < 0.1, [deaths, b])
-	ok("Table Manners: across the table, the first (a borrowed aim) within %.2f m of its head, no head within %.2f m of either muzzle" % [TABLE_AIM_MISS, TABLE_GUN_CLEAR],
-		b.size() == 2 and b[0]["miss"] < TABLE_AIM_MISS and b[0]["clear"] > TABLE_GUN_CLEAR and b[1]["clear"] > TABLE_GUN_CLEAR, b)
+	ok("Table Manners: across the table, both (a borrowed aim, then the game's aim at its moved seat) within %.2f m of their heads, no head within %.2f m of either muzzle" % [TABLE_AIM_MISS, TABLE_GUN_CLEAR],
+		b.size() == 2 and b[0]["miss"] < TABLE_AIM_MISS and b[1]["miss"] < TABLE_AIM_MISS and b[0]["clear"] > TABLE_GUN_CLEAR and b[1]["clear"] > TABLE_GUN_CLEAR, b)
 	_table_check_hold(w)
 
 # The second aim holds on its player before the bang, as the first does: its barrel still for the last TABLE_HOLD_MS.
@@ -1968,14 +2242,24 @@ func _table_double_late(mg) -> void:
 func _table_still_eating(p) -> bool:
 	return is_instance_valid(p) and not p.is_dead and not p.is_finished
 
-func _table_instant_catch(mg) -> void:
-	var g: Dictionary = await _table_glance(mg, 3.0, 2, false)
+func _table_instant_catch(mg, prefer: Array = []) -> void:
+	var w := {}
+	if not prefer.is_empty():
+		_table_watch(mg, prefer, w)
+	var g: Dictionary = await _table_glance(mg, 3.0, 2, false, prefer)
 	if not g["ok"]:
+		w["stop"] = true
 		ok("Table Manners: a glance to force for the game's catch", false, g)
 		return
 	var deaths: Array = await _table_deaths(mg, 2, 4.0)
+	w["stop"] = true
 	ok("Table Manners: at %d still eating the game's catch, the first press shot at once and alone" % g["eating"],
 		g["exec1"] and deaths.map(func(d): return d[0]) == g["ids"].slice(0, 1), [g, deaths])
+	if prefer.is_empty():
+		return
+	var b: Array = w["bangs"]
+	ok("Table Manners: at seat %d, the game's own aim moved down the table, the shot within %.2f m of its head, no head within %.2f m of the muzzle" % [prefer[0], TABLE_AIM_MISS, TABLE_GUN_CLEAR],
+		g["seats"].slice(0, 1) == prefer and b.size() == 1 and b[0]["miss"] < TABLE_AIM_MISS and b[0]["clear"] > TABLE_GUN_CLEAR, [g["seats"], b])
 
 # Forces a glance of `seconds` from the coach's reading, then presses for `presses` players still eating, all
 # in that one frame, so no bot slips in between. `hold` keeps every other player still for the glance, as the
@@ -2055,6 +2339,7 @@ func _table_deaths(mg, k: int, seconds: float) -> Array:
 # How close a bang's barrel line passes to the head of a borrowed seat's player. The game's own aims at the
 # stock seats pass up to about 0.6 m off; a borrowed aim before the turn, 0.78 m or more.
 const TABLE_AIM_MISS := 0.15
+const TABLE_PLATES_ACROSS := 0.05
 # A head this close to the barrel's line meets the gun (the coach's MP8_HEAD_WIDE).
 const TABLE_HEAD_WIDE := 0.35
 # The coach leaves 0.45 m (MP8_GUN_CLEAR); the check allows for the bang being read a frame late.
@@ -2103,7 +2388,7 @@ func _table_watch(mg, seats: Array, out: Dictionary) -> void:
 					var qt: Vector3 = _table_head(q) - tip
 					clear = minf(clear, Vector2(qt.x, qt.z).dot(d))
 		out["bangs"].append({"seat": seat, "t": Time.get_ticks_msec(), "miss": snappedf(miss, 0.01), "clear": snappedf(clear, 0.01)})
-		say("Table Manners: bang at seat %d, %.2f m off its head; the nearest head on the barrel's line %.2f m past the muzzle" % [seat, miss, clear])
+		say("Table Manners: bang at seat %d, %.2f m off its head; the nearest head on the barrel's line %.2f m past the muzzle; drawn frame %d" % [seat, miss, clear, Engine.get_frames_drawn()])
 	coach.anim_gun_fire.animation_started.connect(on_bang)
 	# The elbow's side of the shoulder-to-hand line, each frame: a jump near 180 degrees is the elbow flipping.
 	var sk: Skeleton3D = gun.get_parent().get_parent() as Skeleton3D
@@ -2138,6 +2423,426 @@ func _table_head(p) -> Vector3:
 		if b >= 0:
 			return sk.global_transform * sk.get_bone_global_pose(b).origin
 	return p.global_position
+
+# Table Manners' seats measured (tmclear=1), the coach kept reading: arms to a neighbour's legs along the bones'
+# centre lines (a limb's thickness still comes off them), then this load's tmdead seats in the death pose
+# (execute_rpc's visuals without its died signal) and, windowed, the others' peas each fallen body covers.
+const TM_ARM := ["arm", "hand", "finger", "thumb", "palm"]
+const TM_LEG := ["thigh", "shin", "leg", "knee", "calf"]
+const TM_BODY := "Visuals/main character"
+# A pea counts as covered when its pixel changes by more than TM_COVER_DIFF (summed RGB) as the body hides, and
+# shows pea green without it; screen-space shading alone moves pixels by less.
+const TM_COVER_DIFF := 0.25
+const TM_PEA_GREEN := 0.06
+
+func _table_clear(mg, load_index: int) -> void:
+	var h = mg.coach_handler
+	if not await _wait(func(): return mg.player_characters.size() >= 2 and mg.player_characters.values().all(func(p): return p.active), 90.0):
+		say("NOTE TMCLEAR: the round never started")
+		return
+	var players: Array = mg.player_characters.values().filter(func(p): return is_instance_valid(p))
+	var sk0: Skeleton3D = _table_skeleton(players[0])
+	if sk0 == null:
+		say("NOTE TMCLEAR: no skeleton")
+		return
+	var names := PackedStringArray()
+	for b in sk0.get_bone_count():
+		names.append("%s<%s" % [sk0.get_bone_name(b), sk0.get_bone_name(sk0.get_bone_parent(b)) if sk0.get_bone_parent(b) >= 0 else "-"])
+	say("TMCLEAR bones: %s" % ", ".join(names))
+	players.sort_custom(func(a, b): return a.player_seat_position < b.player_seat_position)
+	for p in players:
+		say("TMCLEAR seat %d at (%.2f, %.2f, %.2f), knee %s" % [p.player_seat_position, p.global_position.x, p.global_position.y,
+			p.global_position.z, _table_bone(p, "shin.L")])
+	for m: MeshInstance3D in mg.find_children("*table*", "MeshInstance3D", true, false):
+		say("TMCLEAR mesh %s: %s" % [m.name, m.global_transform * m.get_aabb()])
+	var opts: PackedStringArray = str(_launch.get("tmopt", "game")).split("/", false)
+	_tm_opt = opts[mini(load_index, opts.size() - 1)] if not opts.is_empty() else "game"
+	_tm_poses.clear()
+	_table_watch_poses(players)
+	_tm_spaced = mg.coach_handler.coach.get("mp8_seats_moved") == true
+	_table_options(mg, players)
+	_table_plate_rows(players)
+	var pairs: Array = _table_neighbours(players)
+	say("TMCLEAR same-side neighbours %s" % str(pairs.map(func(pr): return [pr[0].player_seat_position, pr[1].player_seat_position])))
+
+	await _wait(func(): return h.reading and not h.executing, 20.0)
+	h.timer.stop()
+	var state := {"free": [], "on": true}
+	_table_hold(mg, state)
+	await get_tree().create_timer(2.0).timeout
+	await _table_clear_pose(pairs, "eating", 2.0)
+	await _table_shots(mg, players, "eating")
+	for p in players:
+		p.pause_eating_rpc()
+	await get_tree().create_timer(1.0).timeout
+	await _table_clear_pose(pairs, "paused", 1.5)
+	await _table_shots(mg, players, "paused")
+	for p in players:
+		p.finish_eating_rpc()
+	await get_tree().create_timer(6.5).timeout
+	await _table_clear_pose(pairs, "finished", 1.5)
+	await _table_shots(mg, players, "finished")
+
+	var lists: PackedStringArray = str(_launch.get("tmdead", "all")).split("/", false)
+	var spec: String = lists[mini(load_index, lists.size() - 1)] if not lists.is_empty() else "all"
+	var seats: Array = Array(spec.split("+", false)).map(func(x): return int(x))
+	var dead: Array = players if spec == "all" else players.filter(func(p): return seats.has(p.player_seat_position))
+	for p in dead:
+		p.is_dead = true
+		p.ik_right_hand.influence = 0
+		p.ik_left_hand.influence = 0
+		p.ik_body.influence = 0
+		p.anim_character.play("death_1")
+		p.armature_parent.position = Vector3(0.074, -0.126, 0.168)
+		p.armature_parent.rotation_degrees = Vector3(-2.3, -6.2, 0.8)
+		p.player_name_label.visible = false
+	if "fade" in _tm_opt.split("+"):
+		for p in dead:
+			_table_fade(p)
+	await get_tree().create_timer(3.0).timeout
+	_table_rows_log(dead, "fallen heads", _table_head_pose)
+	await _table_plates(mg, players, dead)
+	await _table_shots(mg, players, "dead" if spec == "all" else "dead" + spec.replace("+", "-"))
+	state["on"] = false
+	say("TMCLEAR done at drawn frame %d" % Engine.get_frames_drawn())
+	for nid in mg.active_players.duplicate():
+		mg._on_player_finished(nid)
+
+const TM_SPACE_FRONT := 1.9
+# The build's spacing, checked in a tmclear run on Extended from 5 players: hands measured 0.23 m from the legs at 8
+# along the bones. Plates stay a measurement: a wide brim (a sombrero, a turban) covers half the next plate at 8.
+const TM_HAND_CLEAR := 0.2
+var _tm_spaced := false
+const TM_SPACE_BACK := -2.45
+# Debris Platforms' compactor: 0.3 opacity, after 0.5 s, over 0.3 s.
+const TM_FADE := [0.3, 0.5, 0.3]
+
+func _table_green(img: Image, px: Vector2i, bounds: Rect2i) -> bool:
+	if not bounds.has_point(px):
+		return false
+	var c: Color = img.get_pixelv(px)
+	return c.g > c.r + TM_PEA_GREEN and c.g > c.b + TM_PEA_GREEN
+
+# This load's candidate (_tm_opt), on the live seats: rows respaced (each player and the chair nearest its old
+# place moved together), and the right arm's turn chosen once per player, toward its own right knee.
+func _table_options(mg, players: Array) -> void:
+	var opts: Array = Array(_tm_opt.split("+"))
+	say("TMCLEAR option %s" % _tm_opt)
+	for o in opts:
+		if o.begins_with("space"):
+			var front: float = float(o.trim_prefix("space")) if o != "space" else TM_SPACE_FRONT
+			var chairs: Array = mg.find_children("chair player*", "Node3D", true, false) + mg.find_children("MP8Chair*", "Node3D", true, false)
+			for side in [-1.0, 1.0]:
+				var row: Array = players.filter(func(p): return signf(p.global_position.x) == side)
+				if row.size() == 2 and opts.has("keep2"):
+					say("TMCLEAR %s: the row of 2 on side %d kept at the game's places" % [o, int(side)])
+					continue
+				row.sort_custom(func(a, b): return a.global_position.z > b.global_position.z)
+				for i in row.size():
+					var p = row[i]
+					var z: float = front - i * (front - TM_SPACE_BACK) / maxf(row.size() - 1, 1)
+					var dz: float = z - p.global_position.z
+					var near = null
+					for c in chairs:
+						if signf(c.global_position.x) == side and (near == null or absf(c.global_position.z - p.global_position.z) < absf(near.global_position.z - p.global_position.z)):
+							near = c
+					if near != null:
+						chairs.erase(near)
+						near.global_position.z += dz
+					p.global_position.z = z
+					say("TMCLEAR %s: seat %d to z %.2f%s" % [o, p.player_seat_position, z, "" if near != null else ", no chair found"])
+		elif o.begins_with("knee"):
+			var up: float = float(o.trim_prefix("knee")) if o != "knee" else TM_KNEE_UP
+			for p in players:
+				_table_knee(p, up)
+			say("TMCLEAR %s: right hands %.2f m above their own knees" % [o, up])
+		elif o.begins_with("stagger") or o == "across":
+			var chairs: Array = mg.find_children("chair player*", "Node3D", true, false) + mg.find_children("MP8Chair*", "Node3D", true, false)
+			for row in _table_rows(players):
+				var r = row[1]
+				if r == null:
+					continue
+				var dz: float = float(o.trim_prefix("stagger")) if o != "across" else \
+					(_table_plate(row[0]).z - _table_plate(r).z if row[0] != null else 0.0)
+				_table_move(r, dz, chairs)
+				say("TMCLEAR %s: seat %d %+.3f m along z" % [o, r.player_seat_position, dz])
+
+# The rows across the table, front first: [left (-x) player or null, right (+x) player or null], by rank on each side.
+func _table_rows(players: Array) -> Array:
+	var sides: Array = []
+	for side in [-1.0, 1.0]:
+		var row: Array = players.filter(func(p): return signf(p.global_position.x) == side)
+		row.sort_custom(func(a, b): return a.global_position.z > b.global_position.z)
+		sides.append(row)
+	var rows: Array = []
+	for i in maxi(sides[0].size(), sides[1].size()):
+		rows.append([sides[0][i] if i < sides[0].size() else null, sides[1][i] if i < sides[1].size() else null])
+	return rows
+
+const TM_PLATE := "Visuals/plate player parent"
+
+func _table_plate(p) -> Vector3:
+	var plate: Node3D = p.get_node_or_null(TM_PLATE)
+	return plate.global_position if plate != null else p.global_position
+
+# A seat and its nearest chair on its side moved together along z.
+func _table_move(p, dz: float, chairs: Array) -> void:
+	var side: float = signf(p.global_position.x)
+	var near = null
+	for c in chairs:
+		if signf(c.global_position.x) == side and (near == null or absf(c.global_position.z - p.global_position.z) < absf(near.global_position.z - p.global_position.z)):
+			near = c
+	if near != null:
+		chairs.erase(near)
+		near.global_position.z += dz
+	p.global_position.z += dz
+
+func _table_plate_rows(players: Array) -> void:
+	_table_rows_log(players, "plates", _table_plate)
+
+# The fallen head: the skeleton's first bone named like a head.
+func _table_head_pose(p) -> Vector3:
+	var sk: Skeleton3D = _table_skeleton(p)
+	if sk != null:
+		for b in sk.get_bone_count():
+			if sk.get_bone_name(b).to_lower().contains("head"):
+				return sk.global_transform * _table_pose(sk, b).origin
+	return p.global_position
+
+# Each row across the table: where `at` puts each side along z, and right minus left.
+func _table_rows_log(players: Array, what: String, at: Callable) -> void:
+	var rows: Array = _table_rows(players)
+	for i in rows.size():
+		var l = rows[i][0]
+		var r = rows[i][1]
+		var lz: String = "seat %d z %.3f" % [l.player_seat_position, at.call(l).z] if l != null else "empty"
+		var rz: String = "seat %d z %.3f" % [r.player_seat_position, at.call(r).z] if r != null else "empty"
+		var d: String = " right minus left %+.3f m" % (at.call(r).z - at.call(l).z) if l != null and r != null else ""
+		say("TMCLEAR %s row %d (%s): left %s, right %s%s" % [what, i, _tm_opt, lz, rz, d])
+
+# The right hand's IK target held TM_KNEE_UP above the player's own right knee, with the IK on, every frame
+# until the player falls: the game turns that IK off to pause and to finish, so it is turned back on.
+const TM_KNEE_UP := 0.12
+
+func _table_knee(p, up: float) -> void:
+	var target: Node3D = p.get_node_or_null("Visuals/main character/Armature/Skeleton3D/ik target parent right hand/ik target right hand")
+	if target == null:
+		say("NOTE TMCLEAR knee: no right-hand target on seat %d" % p.player_seat_position)
+		return
+	while is_instance_valid(p) and not p.is_dead:
+		p.ik_right_hand.influence = 1.0
+		target.global_position = _table_bone(p, "shin.R") + Vector3.UP * up
+		await get_tree().process_frame
+
+func _table_fade(p) -> void:
+	var t: Tween = create_tween().set_parallel()
+	for g: GeometryInstance3D in p.get_node(TM_BODY).find_children("*", "GeometryInstance3D", true, false):
+		t.tween_property(g, "transparency", 1.0 - TM_FADE[0], TM_FADE[2]).set_delay(TM_FADE[1])
+
+# Each skeleton's bone global poses as drawn: IK and other modifiers apply during the skeleton's update and
+# are undone after it, so a pose read in _process misses them; skeleton_updated is where the final pose shows.
+var _tm_poses: Dictionary = {}
+
+func _table_watch_poses(players: Array) -> void:
+	for p in players:
+		var sk: Skeleton3D = _table_skeleton(p)
+		if sk != null and not sk.skeleton_updated.is_connected(_table_keep_pose):
+			sk.skeleton_updated.connect(_table_keep_pose.bind(sk))
+
+func _table_keep_pose(sk: Skeleton3D) -> void:
+	var poses: Array = []
+	for b in sk.get_bone_count():
+		poses.append(sk.get_bone_global_pose(b))
+	_tm_poses[sk] = poses
+
+func _table_pose(sk: Skeleton3D, b: int) -> Transform3D:
+	var poses = _tm_poses.get(sk)
+	return poses[b] if poses != null and b < poses.size() else sk.get_bone_global_pose(b)
+
+func _table_skeleton(p) -> Skeleton3D:
+	for sk: Skeleton3D in p.find_children("*", "Skeleton3D", true, false):
+		if sk.find_bone("head") >= 0:
+			return sk
+	return null
+
+func _table_bone(p, bone: String) -> Vector3:
+	var sk: Skeleton3D = _table_skeleton(p)
+	if sk == null or sk.find_bone(bone) < 0:
+		return p.global_position
+	return sk.global_transform * _table_pose(sk, sk.find_bone(bone)).origin
+
+# Adjacent seats on the same side of the table, nearest first along it.
+func _table_neighbours(players: Array) -> Array:
+	var pairs: Array = []
+	for side in [-1.0, 1.0]:
+		var row: Array = players.filter(func(p): return signf(p.global_position.x) == side)
+		row.sort_custom(func(a, b): return a.global_position.z > b.global_position.z)
+		for i in row.size() - 1:
+			pairs.append([row[i], row[i + 1]])
+	return pairs
+
+# World segments, parent head to bone head, for every bone whose name holds one of `words`.
+func _table_segments(p, words: Array) -> Array:
+	var sk: Skeleton3D = _table_skeleton(p)
+	var out: Array = []
+	if sk == null:
+		return out
+	for b in sk.get_bone_count():
+		var bone_name := sk.get_bone_name(b).to_lower()
+		var parent := sk.get_bone_parent(b)
+		if parent < 0 or not words.any(func(w): return bone_name.contains(w)):
+			continue
+		out.append([sk.global_transform * _table_pose(sk, parent).origin,
+			sk.global_transform * _table_pose(sk, b).origin, sk.get_bone_name(b)])
+	return out
+
+# The nearest each player's arms come to the neighbour's legs, both ways, over `seconds` of frames.
+func _table_clear_pose(pairs: Array, pose: String, seconds: float) -> void:
+	var best: Dictionary = {}
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < end:
+		for pr in pairs:
+			for dir in [[pr[0], pr[1]], [pr[1], pr[0]]]:
+				var key := "%d>%d" % [dir[0].player_seat_position, dir[1].player_seat_position]
+				for a in _table_segments(dir[0], TM_ARM):
+					for l in _table_segments(dir[1], TM_LEG):
+						var c := Geometry3D.get_closest_points_between_segments(a[0], a[1], l[0], l[1])
+						var d := c[0].distance_to(c[1])
+						if not best.has(key) or d < best[key][0]:
+							best[key] = [d, a[2], l[2]]
+		await get_tree().process_frame
+	for key in best:
+		say("MEASURE TMCLEAR %s %s arms>legs %s: %.3f m (%s to %s)" % [_tm_opt, pose, key, best[key][0], best[key][1], best[key][2]])
+	if _tm_opt == "game" and _tm_spaced and not best.is_empty():
+		var low: float = best.values().reduce(func(a, v): return minf(a, v[0]), INF)
+		ok("Table Manners %s, rows spaced: every hand %.2f m or more from a neighbour's legs (nearest %.3f m, along the bones)" % [pose, TM_HAND_CLEAR, low],
+			low >= TM_HAND_CLEAR, best)
+
+func _table_peas(p) -> Array:
+	return p.peas_on_plate.filter(func(x): return is_instance_valid(x) and x.is_visible_in_tree())
+
+# Windowed: which of each player's peas a fallen player's body covers from the game's camera, by hiding that
+# body for a frame and comparing each pea's pixel. Bodies cast no shadows for it, or a hidden body's shadow
+# would count as cover. With PT_SHOTS, <seats>_peas.png marks every pea where it was looked for.
+func _table_plates(mg, players: Array, dead: Array) -> void:
+	if DisplayServer.get_name() == "headless":
+		say("NOTE TMCLEAR: the plates need a window; skipped")
+		return
+	var cam: Camera3D = mg.get("camera") as Camera3D
+	cam.current = true
+	var shadows: Dictionary = {}
+	for p in players:
+		for g: GeometryInstance3D in p.get_node(TM_BODY).find_children("*", "GeometryInstance3D", true, false):
+			shadows[g] = g.cast_shadow
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 4:
+		await get_tree().process_frame
+	var vp: Viewport = cam.get_viewport()
+	var full: Image = vp.get_texture().get_image()
+	var ratio: Vector2 = Vector2(full.get_size()) / vp.get_visible_rect().size
+	var bounds := Rect2i(Vector2i.ZERO, full.get_size())
+	say("TMCLEAR plates: image %s, viewport %s" % [full.get_size(), vp.get_visible_rect().size])
+	var at := func(pea) -> Vector2i: return Vector2i(cam.unproject_position(pea.global_position) * ratio)
+	var covered: Dictionary = {}
+	var by: Dictionary = {}
+	for s in dead:
+		var body: Node3D = s.get_node(TM_BODY)
+		body.visible = false
+		for i in 4:
+			await get_tree().process_frame
+		var img: Image = vp.get_texture().get_image()
+		body.visible = true
+		for n in players:
+			if n == s:
+				continue
+			for pea in _table_peas(n):
+				var px: Vector2i = at.call(pea)
+				if cam.is_position_behind(pea.global_position) or not bounds.has_point(px):
+					continue
+				var a: Color = full.get_pixelv(px)
+				var b: Color = img.get_pixelv(px)
+				if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > TM_COVER_DIFF and _table_green(img, px, bounds):
+					covered[pea] = true
+					var key := "%d" % s.player_seat_position
+					if not by.has(n):
+						by[n] = {}
+					by[n][key] = int(by[n].get(key, 0)) + 1
+	for g in shadows:
+		g.cast_shadow = shadows[g]
+	for n in players:
+		var peas: Array = _table_peas(n)
+		var c: int = peas.filter(func(x): return covered.has(x)).size()
+		var through: int = peas.filter(func(x): return covered.has(x) and _table_green(full, at.call(x), bounds)).size()
+		say("MEASURE TMCLEAR %s plate %d%s: %d of %d peas covered from the camera by fallen players (%d still pea green), by seat %s" % [
+			_tm_opt, n.player_seat_position, " (dead)" if dead.has(n) else "", c, peas.size(), through, str(by.get(n, {}))])
+	var dir: String = OS.get_environment("PT_SHOTS")
+	if not dir.is_empty():
+		for n in players:
+			for pea in _table_peas(n):
+				var px: Vector2i = at.call(pea)
+				if bounds.has_point(px):
+					full.set_pixelv(px, Color.RED if covered.has(pea) else Color.YELLOW)
+		full.save_png(dir.path_join("%d_%s_peas.png" % [players.size(), _tm_opt.replace("+", "-")]))
+
+# With PT_SHOTS=<existing dir> in the environment, windowed: a still of each view, named
+# <seats>_<pose>_<view>.png. The game's camera; the table from above; per side, one from over the table down onto the nearest pair's
+# laps, and one above the row looking down. Names off but in the game's.
+func _table_shots(mg, players: Array, pose: String) -> void:
+	var dir: String = OS.get_environment("PT_SHOTS")
+	if dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	var game_cam: Camera3D = mg.get("camera") as Camera3D
+	var cam := Camera3D.new()
+	cam.name = "TMClearCamera"
+	mg.add_child(cam)
+	var views: Array = [["game", null, null, 0.0]]
+	# From above the table's middle, nearly straight down, so the plates across from each other line up on screen.
+	var plate_zs: Array = players.map(func(p): return _table_plate(p).z)
+	var table_mid := Vector3(0.0, _table_plate(players[0]).y, (plate_zs.max() + plate_zs.min()) / 2.0)
+	views.append(["table", table_mid + Vector3(0.0, 5.0, 0.3), table_mid, 60.0])
+	for side in [-1.0, 1.0]:
+		var row: Array = players.filter(func(p): return signf(p.global_position.x) == side)
+		if row.is_empty():
+			continue
+		row.sort_custom(func(a, b): return a.global_position.z > b.global_position.z)
+		var knee := Vector3.ZERO
+		for p in row:
+			knee += _table_bone(p, "shin.L")
+		knee /= row.size()
+		var x: float = row[0].global_position.x
+		var zs: Array = row.map(func(p): return p.global_position.z)
+		var zmid: float = (zs[0] + zs[-1]) / 2.0
+		var tag: String = "left" if side < 0.0 else "right"
+		if row.size() >= 2:
+			var near: int = 0
+			for i in row.size() - 1:
+				if zs[i] - zs[i + 1] < zs[near] - zs[near + 1]:
+					near = i
+			var zp: float = (zs[near] + zs[near + 1]) / 2.0
+			views.append(["%s_pair" % tag, Vector3(x * 0.15, knee.y + 2.0, zp + 0.3), Vector3(x * 0.75, knee.y + 0.1, zp), 45.0])
+		views.append(["%s_top" % tag, Vector3(x * 0.55, knee.y + 3.0, zmid + 0.4), Vector3(x * 1.05, knee.y, zmid), 75.0])
+	var labels: Dictionary = {}
+	for p in players:
+		labels[p] = p.player_name_label.visible
+	for v in views:
+		for p in players:
+			p.player_name_label.visible = labels[p] and v[1] == null
+		if v[1] == null:
+			game_cam.current = true
+		else:
+			cam.global_position = v[1]
+			cam.look_at(v[2])
+			cam.fov = v[3]
+			cam.current = true
+		for i in 4:
+			await get_tree().process_frame
+		var path: String = dir.path_join("%d_%s_%s_%s.png" % [players.size(), _tm_opt.replace("+", "-"), pose, v[0]])
+		get_viewport().get_texture().get_image().save_png(path)
+		say("TMCLEAR shot %s" % path)
+	for p in players:
+		p.player_name_label.visible = labels[p]
+	game_cam.current = true
+	cam.queue_free()
 
 # The renders' staged shots (tmstage): this load's list, each entry caught in its order on a forced glance, with
 # everyone else held still and the coach kept from glancing on his own; the round ends when the list is done.
@@ -2215,6 +2920,89 @@ func _table_hold(mg, state: Dictionary) -> void:
 				p.is_player_being_executed = true
 		await get_tree().process_frame
 
+# The Filter's tie renders (ftie=1). One second before the first round above 4 players ends, every station stops on a
+# staged count: one lowest alone, the next two tied at the cut with 4 and 1 wrong sorts, the rest above; the
+# pick is the build's own. Then the round's end as built, and the tied players' wrong sorts shown: a beside
+# their counts on the board, b on a line under it, c on the tied stations' own counters once they have counted.
+func _filter_tie(mg) -> void:
+	if not await _wait(func(): return mg.active_players.size() > 4 and mg.countdown_counter > 1, 120.0):
+		say("NOTE FTIE: no round above 4 players")
+		return
+	await _wait(func(): return mg.countdown_counter <= 1, 240.0)
+	var ids: Array = mg.active_players.keys()
+	ids.shuffle()
+	var staged := {ids[0]: [3, 0], ids[1]: [7, 4], ids[2]: [7, 1]}
+	for i in range(3, ids.size()):
+		staged[ids[i]] = [9 + i, i % 3]
+	var first := true
+	while mg.countdown_counter > 0 and is_instance_valid(mg):
+		for id in staged:
+			var p = mg.active_players.get(id)
+			if p != null:
+				p.active = false
+				p.valid_burns = staged[id][0]
+				p.valid_recycles = 0
+				p.ach_invalid_inputs = staged[id][1]
+				if first:
+					p.update_score_screen()
+		first = false
+		await get_tree().process_frame
+	var name_of := func(id) -> String:
+		return String(PlayerManager.player_presences[id].network_name) if PlayerManager.player_presences.has(id) else str(id)
+	say("FTIE staged {name: [count, wrong]}: %s; the build's wrong sorts %s" % [str(staged.keys().map(func(id): return [name_of.call(id)] + staged[id])), str(mg._mp8_wrong)])
+	var panel: Label = mg.get("_mp8_score_panel")
+	if panel == null:
+		say("NOTE FTIE: no score board")
+		return
+	var built: String = panel.text
+	var head: String = NetworkManager.mp8_text("SCORE   ", "得分   ", "得分   ", "PUNTUACIÓN   ", "PUNTAJE   ")
+	var tied: Array = [ids[1], ids[2]]
+	# The game's counters count up for 2 s and hide at 4 s; every shot is taken on the final counts.
+	await get_tree().create_timer(2.1).timeout
+	await _filter_shot("none")
+	var parts: PackedStringArray = built.replace("\n", "  ·  ").trim_prefix(head).split("  ·  ")
+	for i in parts.size():
+		for id in tied:
+			if parts[i] == "%s %d" % [name_of.call(id), staged[id][0]]:
+				parts[i] = "%s %d (%d WRONG)" % [name_of.call(id), staged[id][0], staged[id][1]]
+	panel.text = mg._mp8_score_lines(head, parts)
+	await _filter_shot("a_beside")
+	panel.text = built + "\nTIE AT %d  ·  %s %d WRONG  ·  %s %d WRONG" % [staged[tied[0]][0], name_of.call(tied[0]), staged[tied[0]][1],
+		name_of.call(tied[1]), staged[tied[1]][1]]
+	await _filter_shot("b_line")
+	panel.text = built
+	for id in tied:
+		for l: Label3D in mg.players[id].end_score_labels:
+			l.text = "%d WRONG" % staged[id][1]
+			l.visible = true
+	await _filter_shot("c_station")
+	# The build's own line arrives with the eliminations, once the pick is made, in the game's language.
+	var tie_head: String = NetworkManager.mp8_text("TIE AT %d  ·  ", "%d 分平局  ·  ", "%d 分平手  ·  ", "EMPATE A %d  ·  ", "EMPATE A %d  ·  ")
+	var tie_part: String = NetworkManager.mp8_text("%s %d WRONG", "%s 分错 %d 次", "%s 分錯 %d 次", "%s %d MAL", "%s %d MAL")
+	var want: String = tie_head % staged[tied[0]][0] + "  ·  ".join([tie_part % [name_of.call(tied[0]), staged[tied[0]][1]],
+		tie_part % [name_of.call(tied[1]), staged[tied[1]][1]]])
+	var line_in: bool = await _wait(func(): return is_instance_valid(panel) and panel.text.split("\n")[-1] == want, 10.0)
+	ok("The Filter: the built tie line under the board, the most wrong sorts first (%s)" % NetworkManager.mp8_locale(), line_in,
+		[want, panel.text.c_escape() if is_instance_valid(panel) else ""])
+	if line_in:
+		await _filter_shot("built_line")
+	await get_tree().create_timer(0.8).timeout
+	for id in tied:
+		for l: Label3D in mg.players[id].end_score_labels:
+			l.visible = false
+	await _wait(func(): return not mg.dead_players.is_empty(), 15.0)
+	say("FTIE done; out this round: %s" % str(mg.dead_players.map(func(id): return name_of.call(id))))
+
+func _filter_shot(tag: String) -> void:
+	var dir: String = OS.get_environment("PT_SHOTS")
+	if dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	for i in 3:
+		await get_tree().process_frame
+	var path: String = dir.path_join("%d_ftie_%s.png" % [PlayerManager.player_presences.size(), tag])
+	get_viewport().get_texture().get_image().save_png(path)
+	say("FTIE shot %s" % path)
+
 # The Filter's rounds, over a whole match: run unattended (auto=2) to see one. Each round's pick is read
 # right after the game makes it, on the server, before the crushes zero the victims' counts: above 4 players
 # mp8_elim_slots says how many go out; at 4 or fewer one, as the game. Fewer out only on a tie at the cut.
@@ -2241,12 +3029,23 @@ func _on_filter_pick(mg, n: int, rounds: Array) -> void:
 	ok("The Filter round %d at %d: %d of %d slots out, none above a survivor%s" % [rounds.size() + 1, n, out.size(), slots,
 		"" if out.size() == slots else ", a tie at the cut"],
 		out.size() <= slots and low_out <= low_rest and (out.size() == slots or tied_cut), [out, scores])
+	# The tie rule: anyone out at a survivor's score above zero had more wrong sorts that round than every such
+	# survivor; zeros go at random.
+	var wrong = mg.get("_mp8_wrong") if n > 4 else null
+	if wrong is Dictionary:
+		var split_ok: bool = true
+		for x in out:
+			for y in rest:
+				if scores[x] > 0 and scores[x] == scores[y] and int(wrong.get(x, 0)) <= int(wrong.get(y, 0)):
+					split_ok = false
+		ok("The Filter round %d at %d: a tie at the cut split by wrong sorts only" % [rounds.size() + 1, n],
+			split_ok, [out, scores, wrong])
 	rounds.append([slots, out.size()])
 	if n > 4:
 		for i in out.size():
-			_check_filter_aim(mg, out[i], 1.3 + 3.0 * i)
+			_unawaited("The Filter aim", _check_filter_aim.bind(mg, out[i], 1.3 + 3.0 * i))
 		if out.size() > 1:
-			_check_filter_turn(mg)
+			_unawaited("The Filter turn", _check_filter_turn.bind(mg))
 
 func _on_filter_scores(player_scores: Dictionary, n: int, rounds: Array) -> void:
 	var pts: Array = player_scores.values()
@@ -2359,7 +3158,7 @@ func _check_filter_stations(mg, n: int) -> void:
 		ok("The Filter at %d: every tile keeps its %s fov" % [n, "horizontal" if n <= 6 else "vertical"],
 			aspects.all(func(a): return a == aspect), aspects)
 		if n <= 6:
-			_check_filter_no_neighbour(mg, n)
+			_unawaited("The Filter no neighbour", _check_filter_no_neighbour.bind(mg, n))
 
 # At 5-6 no tile has a side seat's player in view, measured at two points, each neighbour's head (the hat bone)
 # and body centre, against the tile camera's horizontal view at the real tile's aspect (960x540 3D in 3x2), since a
@@ -2506,8 +3305,26 @@ func _check_forklift_yard(mg, n: int) -> void:
 		holder.position.z > 0.0 and absf(beam_z - 46.375 * yard.y) < 0.1 and absf(magnet.pos_home.global_position.z - 43.741 * yard.y) < 0.1,
 		[holder.position, beam_z, magnet.pos_home.global_position])
 
+# Whichever mod's lobby built them, each seat's presence is in the tree under PlayerManager, where the reconnect's
+# steps run, and carries its lobby seat. A presence under PlayerManager that the match doesn't hold is an earlier lobby's.
+func _check_presences_adopted() -> void:
+	var data: Dictionary = GameManager.local_game_data
+	var wrong: Array = []
+	for seat in data.keys():
+		var dev = data[seat].get("device")
+		var p = PlayerManager.player_presences.get(dev) if dev is int and PlayerManager.player_presences.has(dev) else null
+		if not is_instance_valid(p) or p.get_parent() != PlayerManager or p.mp8_local_seat != int(seat) \
+				or int(p.get_meta("mp8_local_seat", -1)) != int(seat):
+			wrong.append([seat, dev, is_instance_valid(p) and p.is_inside_tree(), p.mp8_local_seat if is_instance_valid(p) else null])
+	ok("every seat's presence is in the tree with its lobby seat", not data.is_empty() and wrong.is_empty()
+		and data.size() == PlayerManager.player_presences.size(), [data.size(), PlayerManager.player_presences.size(), wrong])
+	var held: Array = PlayerManager.player_presences.values()
+	var extra: Array = PlayerManager.get_children().filter(func(c): return c is PlayerPresence and c.local \
+		and not c.is_queued_for_deletion() and not held.has(c))
+	ok("PlayerManager holds no presence the match doesn't", extra.is_empty(), extra.map(func(c): return c.network_name))
+
 # A pad that comes back on its own id is confirmed with A, then released, as the owner does at the couch.
-# Overtime's presence runs both steps in its _physics_process.
+# Extended's presence runs both steps in its _physics_process.
 func _check_reconnect(pres, dev: int) -> void:
 	var a := -1
 	for e in InputMap.action_get_events("action_1"):

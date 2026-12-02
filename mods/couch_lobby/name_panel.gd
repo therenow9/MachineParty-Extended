@@ -47,7 +47,7 @@ var entry: Control
 var _extended := false
 var _lit_letter = null
 var _list: VBoxContainer = null
-var _items: Array = []       # "" is the pencil, then the saved names
+var _items: Array = []       # "" is the pencil, then the saved names (list_items)
 var _lit := 0
 var _first := 0              # the top visible row
 var _armed := false
@@ -150,6 +150,9 @@ func _process(delta: float) -> void:
 	if _drive_back():
 		return
 	if _list != null:
+		# A seat leaving sends no signal, and confirming the name already first changes no store.
+		if list_items(store.names, in_use()) != _items:
+			_reorder()
 		_drive_list(delta)
 	elif _extended:
 		_one_arrow()
@@ -276,7 +279,7 @@ func _open() -> void:
 		return
 	# A join shows P<n> in the letters, a return with B the name already confirmed.
 	var shown: String = shown_name(entry)
-	_items = [""] + store.names
+	_items = list_items(store.names, in_use())
 	_lit = maxi(_items.find(shown), 0) if shown in store.names else 0
 	_first = first_row(_items.size(), _lit)
 	_armed = false
@@ -407,9 +410,19 @@ func _on_store_changed() -> void:
 		if not (_confirming or _chose_letters) and entry.visible and entry.active and shown_name(entry) == _start_name:
 			_open()
 		return
+	_reorder()
+
+# The pencil, the names nobody else is using, then the ones they are, each most recent first.
+static func list_items(names: Array, used: Array) -> Array:
+	return [""] + names.filter(func(n): return not used.has(n)) + names.filter(func(n): return used.has(n))
+
+# The rows in list_items' order again, the highlight and a held A staying on their names.
+func _reorder() -> void:
 	var was: String = _items[_lit]
-	_items = [""] + store.names
+	var held: String = _items[_pending] if _pending >= 0 else ""
+	_items = list_items(store.names, in_use())
 	_lit = maxi(_items.find(was), 0)
+	_pending = _items.find(held) if _pending >= 0 else -1
 	_build()
 
 func _build() -> void:
@@ -421,6 +434,9 @@ func _build() -> void:
 		_lit = next_row(_items, used, _lit, -1)
 	var rows := mini(ROWS, _items.size())
 	_first = kept_in_view(_first, _lit, _items.size())
+	# A pad at the last free name sees the names in use below it, as far as its own row stays in view.
+	if controls.is_joystick and next_row(_items, used, _lit, 1) == _lit:
+		_first = maxi(_first, mini(_lit, maxi(_items.size() - ROWS, 0)))
 	var start := _first
 	_list.add_child(_arrow(load(ARROW_UP), start > 0))
 	for k in range(start, start + rows):

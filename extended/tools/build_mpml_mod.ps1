@@ -40,7 +40,7 @@ foreach ($needed in @($Godot, $OriginalPack, (Join-Path $root 'src'), (Join-Path
     if (-not (Test-Path -LiteralPath $needed)) { throw "Missing build input: $needed" }
 }
 # A mixed room with vanilla peers calls RPCs by table index, and a shipped build must read no dev
-# switch, and a text triple whose languages differ in shape empties its label: any of them
+# switch, and a text whose languages differ in shape empties its label: any of them
 # refuses the build, test builds included.
 foreach ($check in @('check_rpc_tables.ps1','check_dev_switches.ps1','check_text_triples.ps1')) {
     $report = & pwsh -NoProfile -File (Join-Path $PSScriptRoot $check) -Vanilla (Join-Path $root 'src') -Patched (Join-Path $root 'patch') 2>&1

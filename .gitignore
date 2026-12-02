@@ -1,6 +1,7 @@
 # Bulk game data stays out, for size: the pck, compiled scripts, dumps
 *.pck
 *.gdc
+*.dmp
 dump/
 decompiled/
 __pycache__/

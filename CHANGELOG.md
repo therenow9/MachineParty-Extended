@@ -1,9 +1,39 @@
 # Changelog
 
+## 1.2.0 (2026-12-02)
+
+Extended 1.2.0 comes with Better Couch Lobby 1.2.0, More Cosmetics 1.1.0 (unchanged) and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0.
+
+- **Spanish, Spain's and Latin America's.** With the game set to Español (España) or Español (Latinoamérica), Extended's own text follows it: the couch lobby cards, The Filter's scoreboard, Duck Hunt's two-hunter reveal, split-screen labels, GO shouts and hunter HUD, and the online refusal and room messages. The two differ where the game's own Spanish does. GameCube Controller Support's on-screen notes and adapter warning, and Better Couch Lobby's Saved names page in Options, are in Spanish too.
+- **The version is `mp-extended-1.2`.** Players on 1.1.x and 1.2 can't join each other; players without Extended still can, at 4 or fewer.
+
+**In the minigames:**
+
+- **The Filter at 5 to 8: a tie at the cut goes by wrong sorts.** When tied players straddle the last place out, the one who sorted more parts wrong that round goes out. Players tied on wrong sorts too are all saved, and the match runs a round longer, as every tie did before. A line under the board names the tie and each tied player's wrong sorts ("TIE AT 7 · MATE 4 WRONG · ROBE 1 WRONG"). Players who scored zero still go out at random, as in the game.
+- **Table Manners at 5 to 8: the seats are spaced evenly along the table,** the game's four and their chairs too, with the plates across from each other as in the game, so a player's hands no longer go through a neighbour's knees, and a player who falls face down no longer hides the next plate (a wide brim, such as the sombrero's, still covers part of it at 8). 5 or 6 players get six places, 7 or 8 get eight; at 5 and 7 one place stays empty with its chair, as the game's fourth does at 3. The coach's shots are aimed at the new places. 1 to 4 keep the game's table.
+- **Debris Platforms at 5 to 8: a crusher that slams down fades only if it hides a deck whose player is still in,** from the camera's view (online, each player's own), and turns solid again half a second after the last of those players is out. Until now every crusher that slammed down faded.
+
+**In the lobby:**
+
+- **Saved names when you join** (Better Couch Lobby 1.2.0): names another seat is using move below the free ones, so the list opens on names you can pick. They move back up when that seat leaves. A name in use is still dimmed and skipped.
+- **A hat that can't be worn with glasses** (the Maska helmet, or More Cosmetics' diving helmet) now also takes the dimmed glasses row out of the way: up and down skip it until you change to a hat that allows glasses.
+
+**GameCube controllers** (GameCube Controller Support 1.2.0):
+
+- **Every pad steers the menus,** GameCube pads included, not only the first pad to press a button. After a couch lobby, its host's pad has them, as in the game, until that pad disconnects; then every pad does again. The `menu_pad` setting is now `menus`, and a saved `first` becomes `any`.
+- **The Custom game's list:** squeeze R all the way to add a game, or a round to a selected one; squeeze L all the way to take a round off; push the C-stick up or down to move a selected game. Z no longer adds there. While an adapter is plugged in, every press on the list counts once, on any pad: the game's list could count one press two or three times while a GameCube stick moved, and add the same game twice.
+- **The extra-controller warning** now also shows for an adapter plugged in after the game has started.
+
+**Fixed:**
+
+- **Inside Job with 2 to 4 players on the couch: the syringe can be found again.** In 1.1.1 and 1.1.2 every search came up empty, so the round never reached the hunt. Online play and 5 to 8 players weren't affected.
+- **A controller that disconnects during a couch minigame plays again with Offline Bots installed too:** plug it back in, then press and release A. Before, with Offline Bots, that player was out until the next lobby.
+- **Offline Bots' BOTS screen works with a controller** (Better Couch Lobby 1.2.0): the first player's pad, GameCube pads included, moves on it, A presses and B closes it. While it's open nobody can ready up, join or change outfit behind it, and the countdown waits, so a match can no longer start with the screen stuck over it.
+
 ## 1.1.2 (2026-11-16)
 
 - **Back after readying up in the couch lobby** (Better Couch Lobby 1.1.2): back now unreadies you and keeps you on your outfit, so A readies you again; back a second time goes to the name screen, as before.
-- **Drop out of the couch lobby and join again on the same pad, and you wear your outfit again** (Better Couch Lobby 1.1.2): the hat, glasses and suit colour it last wore in that lobby. A new lobby (after a match, or next time you play) starts fresh, so everyone can try something new.
+- **Drop out of the couch lobby and join again on the same pad, and you wear your outfit again** (Better Couch Lobby 1.1.2): the hat, glasses and suit colour you last wore in that lobby. A new lobby (after a match, or next time you play) starts fresh, so everyone can try something new.
 - **The version is `mp-extended-1.1.2`.** Players on 1.1.1 and 1.1.2 can't join each other; players without Extended still can, at 4 or fewer.
 
 ## 1.1.1 (2026-11-15)

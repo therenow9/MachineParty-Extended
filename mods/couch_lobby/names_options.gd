@@ -28,23 +28,30 @@ func _ready() -> void:
 	menu = get_parent()
 	_attach.call_deferred()
 
+# The game's "ES" is Spain's Spanish and "ES_ES" Latin America's.
 static func lang_of(raw: String) -> String:
 	var value := raw.to_upper().replace("-", "_")
 	if value == "ZHT" or value == "ZH_TW" or value == "ZH_HK" or value == "ZH_MO" or value.begins_with("ZH_HANT"):
 		return "ZHT"
 	if value == "ZHS" or value == "ZH" or value == "ZH_CN" or value == "ZH_SG" or value.begins_with("ZH_HANS"):
 		return "ZHS"
+	if value == "ES" or value == "ES_ES":
+		return value
 	return "EN"
 
-static func pick(en: String, zhs: String, zht: String) -> String:
-	var lang := lang_of(TranslationServer.get_locale())
-	return zhs if lang == "ZHS" else (zht if lang == "ZHT" else en)
+static func pick(en: String, zhs: String, zht: String, es: String, es_es: String) -> String:
+	match lang_of(TranslationServer.get_locale()):
+		"ZHS": return zhs
+		"ZHT": return zht
+		"ES": return es
+		"ES_ES": return es_es
+	return en
 
 func _attach() -> void:
 	_language = menu.get("options_language_button")
 	if not (is_instance_valid(_language) and _language is Button) or _language.get_parent().has_node(ROW_NAME):
 		return
-	row = copy_button(_language, pick("Saved names", "已保存的名字", "已儲存的名字"))
+	row = copy_button(_language, pick("Saved names", "已保存的名字", "已儲存的名字", "Nombres guardados", "Nombres guardados"))
 	row.name = ROW_NAME
 	_language.add_sibling(row)
 	# Explicit neighbours would step over the new row.
@@ -57,7 +64,7 @@ func _attach() -> void:
 			row.focus_neighbor_bottom = row.get_path_to(next)
 			next.focus_neighbor_top = next.get_path_to(row)
 	row.pressed.connect(_open)
-	Globals.locale_changed.connect(func(): row.text = pick("Saved names", "已保存的名字", "已儲存的名字"))
+	Globals.locale_changed.connect(func(): row.text = pick("Saved names", "已保存的名字", "已儲存的名字", "Nombres guardados", "Nombres guardados"))
 
 # A copy of the menu's own row, so it has its font, sounds and focus look; not its signals.
 static func copy_button(like: Button, text: String) -> Button:
@@ -132,7 +139,7 @@ func _build(focus_name: String) -> void:
 	for ch in _page.get_children():
 		_page.remove_child(ch)
 		ch.queue_free()
-	var title := copy_button(_language, pick("Saved names", "已保存的名字", "已儲存的名字"))
+	var title := copy_button(_language, pick("Saved names", "已保存的名字", "已儲存的名字", "Nombres guardados", "Nombres guardados"))
 	title.disabled = true
 	title.focus_mode = Control.FOCUS_NONE
 	_page.add_child(title)
@@ -173,10 +180,10 @@ func _build(focus_name: String) -> void:
 		if n == focus_name:
 			focus = b
 	if store.names.is_empty():
-		var none := copy_button(_language, "  " + pick("No saved names", "没有已保存的名字", "沒有已儲存的名字"))
+		var none := copy_button(_language, "  " + pick("No saved names", "没有已保存的名字", "沒有已儲存的名字", "No hay nombres guardados", "No hay nombres guardados"))
 		none.disabled = true
 		list.add_child(none)
-	var hint := copy_button(_language, pick("Y: delete", "Y 删除", "Y 刪除"))
+	var hint := copy_button(_language, pick("Y: delete", "Y 删除", "Y 刪除", "Y: borrar", "Y: borrar"))
 	hint.disabled = true
 	hint.focus_mode = Control.FOCUS_NONE
 	_page.add_child(hint)
@@ -239,7 +246,7 @@ func _delete_step(n: String, from_pad: bool) -> void:
 		_armed = n
 		var b := _name_button(n)
 		if b:
-			b.text = "  %s  %s" % [n, pick("Y again: delete", "再按 Y 删除", "再按 Y 刪除") if from_pad else pick("Again: delete", "再按一次删除", "再按一次刪除")]
+			b.text = "  %s  %s" % [n, pick("Y again: delete", "再按 Y 删除", "再按 Y 刪除", "Y otra vez: borrar", "Y otra vez: borrar") if from_pad else pick("Again: delete", "再按一次删除", "再按一次刪除", "Otra vez: borrar", "Otra vez: borrar")]
 			for c in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
 				b.add_theme_color_override(c, RED)
 		return

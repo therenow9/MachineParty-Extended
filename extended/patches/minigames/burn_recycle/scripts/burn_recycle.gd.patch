@@ -1,7 +1,7 @@
 diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_recycle/scripts/burn_recycle.gd
 --- a/minigames/burn_recycle/scripts/burn_recycle.gd
 +++ b/minigames/burn_recycle/scripts/burn_recycle.gd
-@@ -62,9 +62,139 @@ var spark_ratio: float = 0.01
+@@ -62,9 +62,143 @@ var spark_ratio: float = 0.01
  signal player_item_queues_cleared
  signal elimination_finished
  
@@ -67,11 +67,15 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +var _mp8_score_panel: Label = null
 +
 +# [MP8] Above four players a match aims for MP8_MAX_ROUNDS rounds: each round puts out as many as finishing
-+# in time needs (8 players: 2, 2, 2, 1), never more than MP8_MAX_OUT. A tie straddling the cut still puts
-+# nobody from it out, the game's rule, so after a tie the match can run a round longer. Host only.
++# in time needs (8 players: 2, 2, 2, 1), never more than MP8_MAX_OUT. A tie straddling the cut goes by
++# that round's wrong sorts; an exact tie puts nobody from it out, so the match can run a round longer.
++# Host only.
 +const MP8_MAX_ROUNDS: int = 4
 +const MP8_MAX_OUT: int = 2
 +var _mp8_rounds_played: int = 0
++# [MP8] Each active station's wrong sorts this round, {id: count}: taken before round_finished_rpc zeroes them,
++# topped up at the pick with any that reached the host after.
++var _mp8_wrong: Dictionary = {}
 +# [MP8] With two or more out, every view stays on a crushed seat this long before turning to the next:
 +# the look animations hold their pose until about 3 s after they start, 2 s after the crush.
 +const MP8_VICTIM_HOLD: float = 2.0
@@ -141,7 +145,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  	multiplayer_synchronizer.set_multiplayer_authority(1)
  
  	if multiplayer.is_server():
-@@ -87,6 +217,20 @@ func _ready() -> void :
+@@ -87,6 +221,20 @@ func _ready() -> void :
  		var particle_mesh: Mesh = spark_particles.get_draw_pass_mesh(0)
  		particle_mesh.size = local_spark_particles_size
  
@@ -162,7 +166,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  func _physics_process(delta: float) -> void :
  
  	if not multiplayer.is_server():
-@@ -158,6 +302,61 @@ func cleanup():
+@@ -158,6 +306,61 @@ func cleanup():
  
  func spawn_players():
  
@@ -224,7 +228,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  	var random_type_byte_array: PackedByteArray
  	for t in random_item_types:
  		random_type_byte_array.append(t)
-@@ -203,6 +402,41 @@ func start_round_timer():
+@@ -203,6 +406,45 @@ func start_round_timer():
  
  func round_finished():
  
@@ -246,6 +250,10 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +		if active_players.has(highest_scoring_network_id):
 +			active_players[highest_scoring_network_id].trigger_achievement_rpc.rpc()
 +
++	_mp8_wrong.clear()
++	for network_id in active_players.keys():
++		_mp8_wrong[network_id] = active_players[network_id].ach_invalid_inputs
++
 +	for player in players.values():
 +		player.round_finished_rpc.rpc()
 +		player.show_end_score_rpc.rpc()
@@ -266,7 +274,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  
  	var highest_score: int = 0
  	var highest_scoring_network_id: int = -1
-@@ -249,6 +483,10 @@ func check_game_end(from_disconnect: bool = false):
+@@ -249,6 +491,10 @@ func check_game_end(from_disconnect: bool = false):
  
  		break
  
@@ -277,7 +285,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  	player_scores_finalized.emit(player_scores)
  
  	await get_tree().create_timer(2.0).timeout
-@@ -259,6 +497,60 @@ func check_game_end(from_disconnect: bool = false):
+@@ -259,6 +505,60 @@ func check_game_end(from_disconnect: bool = false):
  
  func eliminate_players():
  
@@ -338,7 +346,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  	var players_by_score: Dictionary[int, Array]
  	var lowest_score: int = 9999
  	for player in active_players.values():
-@@ -315,6 +607,38 @@ func setup_camera_movement():
+@@ -315,6 +615,44 @@ func setup_camera_movement():
  
  func start_new_round():
  
@@ -349,6 +357,12 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +
 +	countdown_time = max(countdown_time - 1, min_countdown_time)
 +	queues_cleared.clear()
++
++	# [MP8] Late wrong sorts went into the last pick (_mp8_eliminate_round); the host's copies start this round
++	# at zero, as round_finished_rpc left every station's own.
++	if multiplayer.is_server():
++		for player in active_players.values():
++			player.ach_invalid_inputs = 0
 +
 +	# [MP8] Cleared with reset_scores_rpc below: once the counts reset, its numbers are stale.
 +	if multiplayer.is_server() and _mp8_score_on and mp8_seats > MP8_ORIG_SEATS:
@@ -377,7 +391,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  	countdown_time = max(countdown_time - 1, min_countdown_time)
  	queues_cleared.clear()
  
-@@ -335,6 +659,9 @@ func start_new_round():
+@@ -335,6 +673,9 @@ func start_new_round():
  	start_round_timer()
  
  func player_disconnected(_network_id: int):
@@ -387,7 +401,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  
  	if active_players.has(_network_id):
  		active_players.erase(_network_id)
-@@ -345,6 +672,14 @@ func player_disconnected(_network_id: int):
+@@ -345,6 +686,14 @@ func player_disconnected(_network_id: int):
  
  	await get_tree().create_timer(1.0).timeout
  
@@ -402,7 +416,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  	check_game_end(true)
  
  
-@@ -367,6 +702,12 @@ func remove_active_player_rpc(_network_id: int):
+@@ -367,6 +716,12 @@ func remove_active_player_rpc(_network_id: int):
  func update_timers_rpc(_time_remaining: int):
  	timer_label.text = "00:%s" % [str(_time_remaining).pad_zeros(2)]
  
@@ -415,7 +429,7 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
  
  
  func _on_item_launched(_rotation: Vector3, _type: BurnRecycleMinigame.ItemTypes):
-@@ -446,5 +787,1402 @@ func _on_countdown_expired():
+@@ -446,5 +801,1471 @@ func _on_countdown_expired():
  		player.set_active_rpc.rpc(true)
  
  	start_round_timer()
@@ -918,9 +932,10 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +
 +
 +# [MP8] The ids out this round, lowest score first, from {id: score}. Zero scorers fill the slots at
-+# random, the game's zero rule; a higher group goes out whole if it fits, and one that straddles the cut
-+# puts nobody out and ends the pick, the game's tie rule. At one slot this is exactly the game's choice.
-+static func mp8_pick_victims(scores: Dictionary, slots: int) -> Array:
++# random, the game's zero rule; a higher group goes out whole if it fits. One that straddles the cut
++# goes by {id: wrong sorts} (mp8_split_by_wrong) and ends the pick. With no wrong sorts given, a
++# straddling group puts nobody out, the game's tie rule; at one slot that is exactly the game's choice.
++static func mp8_pick_victims(scores: Dictionary, slots: int, wrong: Dictionary = {}) -> Array:
 +	var by_score: Dictionary = {}
 +	for id in scores:
 +		if not by_score.has(scores[id]):
@@ -941,7 +956,51 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +		elif group.size() <= left:
 +			out.append_array(group)
 +		else:
++			out.append_array(mp8_split_by_wrong(group, left, wrong))
 +			break
++	return out
++
++
++# [MP8] The group mp8_pick_victims splits by wrong sorts: the one score level, above zero, that straddles
++# the cut; empty when no tie decides the round.
++static func mp8_tie_at_cut(scores: Dictionary, slots: int) -> Array:
++	var by_score: Dictionary = {}
++	for id in scores:
++		if not by_score.has(scores[id]):
++			by_score[scores[id]] = []
++		by_score[scores[id]].append(id)
++	var levels: Array = by_score.keys()
++	levels.sort()
++	var taken: int = 0
++	for score in levels:
++		var left: int = slots - taken
++		if left <= 0:
++			break
++		var group: Array = by_score[score]
++		if score != 0 and group.size() > left:
++			return group
++		taken += mini(group.size(), left)
++	return []
++
++
++# [MP8] Up to `left` of a tied group, most wrong sorts first, each wrong-sort level whole; a level that
++# straddles what is left puts nobody more out, so players tied on wrong sorts too play another round.
++static func mp8_split_by_wrong(group: Array, left: int, wrong: Dictionary) -> Array:
++	var by_wrong: Dictionary = {}
++	for id in group:
++		var w: int = int(wrong.get(id, 0))
++		if not by_wrong.has(w):
++			by_wrong[w] = []
++		by_wrong[w].append(id)
++	var levels: Array = by_wrong.keys()
++	levels.sort()
++	levels.reverse()
++
++	var out: Array = []
++	for w in levels:
++		if out.size() + by_wrong[w].size() > left:
++			break
++		out.append_array(by_wrong[w])
 +	return out
 +
 +
@@ -953,12 +1012,19 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +	for network_id in active_players.keys():
 +		var p: BurnRecyclePlayer = active_players[network_id]
 +		scores[network_id] = p.valid_burns + p.valid_recycles
++		# Online, a sort sent just before the round ended reaches the host after the snapshot; the score
++		# counts it, so the wrong sorts do too.
++		_mp8_wrong[network_id] = int(_mp8_wrong.get(network_id, 0)) + p.ach_invalid_inputs
 +	var slots: int = mp8_elim_slots(active_players.size(), _mp8_rounds_played)
 +	_mp8_rounds_played += 1
-+	var out: Array = mp8_pick_victims(scores, slots)
++	var out: Array = mp8_pick_victims(scores, slots, _mp8_wrong)
 +	dead_players.append_array(out)
-+	print("[MP8] The Filter: round %d, %d in, %d slots, out %s, scores %s, t=%d ms, frame %d" % [
-+		_mp8_rounds_played, scores.size(), slots, out, scores, Time.get_ticks_msec(), Engine.get_process_frames()])
++	# The tied players' wrong sorts under the board: the numbers this pick used.
++	var tied: Array = mp8_tie_at_cut(scores, slots)
++	if not tied.is_empty():
++		_mp8_score_broadcast(tied)
++	print("[MP8] The Filter: round %d, %d in, %d slots, out %s, scores %s, wrong %s, t=%d ms, frame %d" % [
++		_mp8_rounds_played, scores.size(), slots, out, scores, _mp8_wrong, Time.get_ticks_msec(), Engine.get_process_frames()])
 +
 +	# A disconnect can end the match during the waits (player_disconnected's check_game_end); no crush after it.
 +	for i in out.size():
@@ -995,9 +1061,10 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +# [MP8] The per-round parts board. Sent by RPC: only the server knows who is still in, and every window
 +# must show the same numbers. Names are looked up locally in `PlayerManager.player_presences`, falling
 +# back to the id. Empty `ids` clears the board; a count below 0 is an eliminated player, shown as OUT.
-+func _mp8_score_board_rpc(ids: PackedInt32Array, counts: PackedInt32Array) -> void :
++# `wrong` holds a tied player's wrong sorts at the cut and -1 for everyone else: a line under the board.
++func _mp8_score_board_rpc(ids: PackedInt32Array, counts: PackedInt32Array, wrong: PackedInt32Array = PackedInt32Array()) -> void :
 +
-+	if ids.size() != counts.size():
++	if ids.size() != counts.size() or (not wrong.is_empty() and wrong.size() != ids.size()):
 +		return
 +
 +	if ids.is_empty():
@@ -1027,15 +1094,29 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +	var with_id: bool = NetworkManager.mp8_dev_args().has("mp8burndebug")
 +
 +	var parts := PackedStringArray()
-+	var out: String = NetworkManager.mp8_text("OUT", "已淘汰", "已淘汰")
++	var out: String = NetworkManager.mp8_text("OUT", "已淘汰", "已淘汰", "FUERA", "FUERA")
 +	for r in rows:
 +		var n: int = int(r[0])
 +		var tail: String = " (%d)" % int(r[2]) if with_id else ""
 +		parts.append("%s%s %s" % [String(r[1]), tail, out if n < 0 else str(n)])
 +
++	# The tied players, most wrong sorts (out first) to fewest, then by name.
++	var tie: Array = []
++	for r in rows:
++		var i: int = ids.find(int(r[2]))
++		if i < wrong.size() and wrong[i] >= 0:
++			tie.append([wrong[i], String(r[1]), int(r[0])])
++	tie.sort_custom(func(a, b): return a[0] > b[0] if a[0] != b[0] else String(a[1]) < String(b[1]))
++	var tie_parts := PackedStringArray()
++	for t in tie:
++		tie_parts.append(NetworkManager.mp8_text("%s %d WRONG", "%s 分错 %d 次", "%s 分錯 %d 次", "%s %d MAL", "%s %d MAL") % [String(t[1]), int(t[0])])
++
 +	_mp8_score_build()
 +	if _mp8_score_panel != null:
-+		_mp8_score_panel.text = _mp8_score_lines(NetworkManager.mp8_text("SCORE   ", "得分   ", "得分   "), parts)
++		var text: String = _mp8_score_lines(NetworkManager.mp8_text("SCORE   ", "得分   ", "得分   ", "PUNTUACIÓN   ", "PUNTAJE   "), parts)
++		if not tie.is_empty():
++			text += "\n" + _mp8_score_lines(NetworkManager.mp8_text("TIE AT %d  ·  ", "%d 分平局  ·  ", "%d 分平手  ·  ", "EMPATE A %d  ·  ", "EMPATE A %d  ·  ") % int(tie[0][2]), tie_parts)
++		_mp8_score_panel.text = text
 +
 +
 +# [MP8] The board's lines, broken only between players. Godot's own wrap breaks at a no-break space and
@@ -1058,15 +1139,16 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +	return "\n".join(lines)
 +
 +
-+# [MP8] Server side: sends this round's counts, -1 for an eliminated player. Walks `players`, not
-+# `active_players`, so eliminated players stay on the board.
-+func _mp8_score_broadcast() -> void :
++# [MP8] Server side: sends this round's counts, -1 for an eliminated player, and the wrong sorts of the
++# `tied` ids. Walks `players`, not `active_players`, so eliminated players stay on the board.
++func _mp8_score_broadcast(tied: Array = []) -> void :
 +
 +	if not multiplayer.is_server() or not _mp8_score_on or mp8_seats <= MP8_ORIG_SEATS:
 +		return
 +
 +	var ids := PackedInt32Array()
 +	var counts := PackedInt32Array()
++	var wrong := PackedInt32Array()
 +	for network_id in players.keys():
 +		var p = players[network_id]
 +		if p == null:
@@ -1074,10 +1156,11 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +		ids.append(network_id)
 +		counts.append( - 1 if not active_players.has(network_id) \
 +			else int(p.valid_burns) + int(p.valid_recycles))
++		wrong.append(int(_mp8_wrong.get(network_id, 0)) if tied.has(network_id) else -1)
 +
 +	if ids.is_empty():
 +		return
-+	NetworkManager.mp8_rpc(self, &"_mp8_score_board_rpc", [ids, counts])
++	NetworkManager.mp8_rpc(self, &"_mp8_score_board_rpc", [ids, counts, wrong if not tied.is_empty() else PackedInt32Array()])
 +
 +
 +# [MP8] The board's container. With `mp8burndebug` it moves down to clear the binding panel, which

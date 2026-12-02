@@ -6,7 +6,7 @@
 # playlist takes longer than a tool call allows, so run it in the background.
 #
 #   tools/run_online.sh <roles> [--minigames=A,B|all] [--cap=S] [--limit=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>]
-#                       [--cast] [--window=<i> [--record=ddagrab:<file.mkv>|movie:<dir>/frame.png|movie:<file.avi>]]
+#                       [--cast] [--window=<i> [--record=ddagrab:<file.mkv>|movie:<dir>/frame.png|movie:<file.avi>] [--extra=<mod dir>]]
 #
 #   <roles>      the peers, host first, comma-separated: ext (Machine Party: Extended, $MP_MP8_BUILD, plus the
 #                driver) or van (the driver alone: the game's own scripts and wire). E.g. ext,van or van,van,van
@@ -28,6 +28,8 @@
 #                <file>.wav) or movie (Movie Maker's PNGs and WAV at a fixed 60 fps; pack with tools/trailer_pack.sh).
 #                movie:<file.avi> is Movie Maker's MJPEG at 30 fps: lossy, but it keeps up with the other peers where
 #                PNGs at 60 slow the windowed peer until the room stalls (a still to look at, never a trailer take)
+#   --extra      a dev mod for the windowed peer alone (such as tools/selftest/mp8_render), with the environment
+#                the runner was given
 #   MP_GAME_ARGS extra arguments for every peer's game, space-separated (Extended's dev switches, which only
 #                a -test build reads), as in run_selftest.sh
 #
@@ -78,6 +80,7 @@ last=joined
 cast=""
 window=""
 take=""
+extra=""
 for a in "$@"; do
   case "$a" in
     --minigames=*) minigames="${a#--minigames=}" ;;
@@ -88,6 +91,7 @@ for a in "$@"; do
     --cast) cast=1 ;;
     --window=*) window="${a#--window=}"; [[ "$window" =~ ^[0-7]$ ]] || die "--window: a peer index 0-7, not '$window'" ;;
     --record=ddagrab:*.mkv|--record=movie:*/frame.png|--record=movie:*.avi) take="${a#--record=}" ;;
+    --extra=*) extra="${a#--extra=}"; [ -f "$extra/mod.json" ] || die "--extra: not a mod folder: '$extra'" ;;
     --record=*) die "--record: ddagrab:<file.mkv>, movie:<dir>/frame.png or movie:<file.avi>, not '${a#--record=}'" ;;
     *) die "unknown option: $a" ;;
   esac
@@ -95,6 +99,7 @@ done
 
 [ -z "$window" ] || [ "$window" -lt "${#roles[@]}" ] || die "--window=$window: there are only ${#roles[@]} peers"
 [ -z "$take" ] || [ -n "$window" ] || die "--record needs --window: only the windowed peer is recorded"
+[ -z "$extra" ] || [ -n "$window" ] || die "--extra needs --window: the mod goes to the windowed peer"
 rec_kind="${take%%:*}"
 rec_file="${take#*:}"
 if [ -n "$take" ]; then
@@ -210,6 +215,7 @@ for i in "${!roles[@]}"; do
   cp -r "$REPO/tools/selftest/net_peer" "$d/mods/" || die "could not install net_peer in $d"
   [ "${roles[$i]}" = ext ] && { cp -r "$MP8" "$d/mods/$(basename "$MP8")" || die "could not install $MP8 in $d"; }
   [ -n "$cast" ] && { cp -r "$REPO/mods/more_cosmetics" "$d/mods/" || die "could not install more_cosmetics in $d"; }
+  [ -n "$extra" ] && [ "$i" = "$window" ] && { cp -r "$extra" "$d/mods/" || die "could not install $extra in $d"; }
 done
 echo "peers: ${roles[*]} (host first) in $PEERS; playlist: $minigames; ${tag:+tag $tag; }${cast:+cast; }${window:+windowed p$window; }${take:+recording $take; }logs: $out"
 

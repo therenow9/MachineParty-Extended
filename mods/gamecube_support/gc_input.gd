@@ -18,7 +18,9 @@ extends Node
 #   fixed point (curve()): otherwise the two events take turns pressing and
 #   releasing, and one push moves a menu several times.
 # - The DB line has no LB, so L's full click never arrives: a full L squeeze
-#   on the analog trigger is turned into an LB press instead.
+#   on the analog trigger is turned into an LB press instead. A full R squeeze
+#   and the C-stick's up and down become buttons of their own, which only the
+#   Custom game's list reads (playlist_controls.gd).
 # HIDAPI-driver pads (official adapter, Wii U mode) are left alone: SDL
 # calibrates those itself. Duplicate devices can only be fixed before launch
 # (SDL_JOYSTICK_HIDAPI_GAMECUBE=0); duplicate_problem() spots them.
@@ -42,7 +44,13 @@ const MAX_JOYPADS := 16
 # 0..1 trigger to 0.5..1.
 const MAP_BODY := ",GameCube Controller Adapter,a:b0,b:%s,x:%s,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,+lefttrigger:+a4,+righttrigger:+a5,platform:Windows"
 const TRIGGER_TOP := 0.9
-const L_RELEASE_GAP := 0.1
+const CLICK_RELEASE_GAP := 0.1
+# MAP_BODY maps b0-b14 only and no game action binds these, so only what reads
+# them reacts; pad_detector polls 0-14, so they don't switch the prompts.
+const R_CLICK := JOY_BUTTON_MISC1
+const C_UP := JOY_BUTTON_PADDLE1
+const C_DOWN := JOY_BUTTON_PADDLE2
+const C_CLICK := 0.5  # the C-stick reaches only about 0.86-0.91
 
 var layout := "nintendo"
 var calibration := "auto"
@@ -184,35 +192,41 @@ func deadzones(axis: int, value: float) -> Array:
 static func widen(current: float, raw: float) -> float:
 	return minf(maxf(current, absf(raw)), 1.0)
 
-static func l_click_step(was_down: bool, raw: float, threshold: float) -> bool:
-	return raw >= threshold if not was_down else raw > threshold - L_RELEASE_GAP
+static func click_step(was_down: bool, raw: float, threshold: float) -> bool:
+	return raw >= threshold if not was_down else raw > threshold - CLICK_RELEASE_GAP
 
 # pads: [{name, guid}]. Returns "" or what is wrong, in English unless lang says otherwise.
 static func duplicate_problem(pads: Array, hidapi_disabled: bool, lang := "EN") -> String:
 	var hidapi := pads.filter(func(p): return HIDAPI_GC_NAME in str(p.get("name", "")).to_lower())
 	if hidapi.size() > 4 and not hidapi_disabled:
 		return pick(lang, "the GameCube adapter shows up as %d pads", "GameCube 适配器被识别为 %d 个手柄",
-			"GameCube 轉接器被識別為 %d 個手把") % hidapi.size()
+			"GameCube 轉接器被識別為 %d 個手把", "el adaptador de GameCube aparece como %d mandos",
+			"el adaptador de GameCube aparece como %d controles") % hidapi.size()
 	if pads.size() >= MAX_JOYPADS:
 		return pick(lang, "%d controllers connected, the most the game can see", "已连接 %d 个控制器，已达游戏可识别的上限",
-			"已連接 %d 個控制器，已達遊戲可識別的上限") % pads.size()
+			"已連接 %d 個控制器，已達遊戲可識別的上限", "%d mandos conectados, el máximo que ve el juego",
+			"%d controles conectados, el máximo que ve el juego") % pads.size()
 	return ""
 
-# The game's language as "EN", "ZHS" or "ZHT": the game sets its loc sheet's codes, and the zh_* forms are
-# taken too. Only the toasts follow it; the log and the console stay English.
+# The game's language as "EN", "ZHS", "ZHT", "ES" or "ES_ES": the game sets its loc sheet's codes, and the
+# zh_* forms are taken too. The game's "ES" is Spain's Spanish and "ES_ES" Latin America's. Only the
+# toasts follow it; the log and the console stay English.
 static func lang_of(raw: String) -> String:
 	var value := raw.to_upper().replace("-", "_")
 	if value == "ZHT" or value == "ZH_TW" or value == "ZH_HK" or value == "ZH_MO" or value.begins_with("ZH_HANT"):
 		return "ZHT"
 	if value == "ZHS" or value == "ZH" or value == "ZH_CN" or value == "ZH_SG" or value.begins_with("ZH_HANS"):
 		return "ZHS"
+	if value == "ES" or value == "ES_ES":
+		return value
 	return "EN"
 
-static func pick(lang: String, en: String, zhs: String, zht: String) -> String:
-	if lang == "ZHS":
-		return zhs
-	if lang == "ZHT":
-		return zht
+static func pick(lang: String, en: String, zhs: String, zht: String, es: String, es_es: String) -> String:
+	match lang:
+		"ZHS": return zhs
+		"ZHT": return zht
+		"ES": return es
+		"ES_ES": return es_es
 	return en
 
 # --- face buttons -------------------------------------------------------------
@@ -258,6 +272,9 @@ func track_pad(d: int, guid: String, vidpid: String) -> void:
 		"out": [INF, INF, INF, INF, INF, INF],  # what get_joy_axis read after our last injection
 		"lb": false,        # our synthesized LB is down
 		"lb_real": false,   # a real LB was seen, so stop synthesizing
+		"r": false,         # our synthesized R_CLICK, C_UP, C_DOWN are down
+		"c_up": false,
+		"c_down": false,
 	}
 
 func untrack_pad(d: int) -> void:
@@ -279,6 +296,9 @@ func fix() -> void:
 			_calibrate(d, s, fresh)
 		if l_click and not s["profile"]["has_lb"]:
 			_l_click(d, s)
+		_click(d, s, "r", R_CLICK, click_step(s["r"], s["raw"][5], l_click_threshold))
+		_click(d, s, "c_up", C_UP, click_step(s["c_up"], -s["raw"][3], C_CLICK))
+		_click(d, s, "c_down", C_DOWN, click_step(s["c_down"], s["raw"][3], C_CLICK))
 
 # fresh[a]: the axis holds a new raw value, so it must be overwritten even if
 # it scales to what we sent last time (e.g. a stick pinned at 1.0).
@@ -321,13 +341,16 @@ func _l_click(d: int, s: Dictionary) -> void:
 	if not s["lb"] and Input.is_joy_button_pressed(d, JOY_BUTTON_LEFT_SHOULDER):
 		s["lb_real"] = true  # e.g. an SDL_GAMECONTROLLERCONFIG with leftshoulder
 		return
-	var down := l_click_step(s["lb"], s["raw"][4], l_click_threshold)
-	if down == s["lb"]:
+	_click(d, s, "lb", JOY_BUTTON_LEFT_SHOULDER, click_step(s["lb"], s["raw"][4], l_click_threshold))
+
+# key: the pad state's flag for this button.
+func _click(d: int, s: Dictionary, key: String, button: int, down: bool) -> void:
+	if down == s[key]:
 		return
-	s["lb"] = down
+	s[key] = down
 	var e := InputEventJoypadButton.new()
 	e.device = d
-	e.button_index = JOY_BUTTON_LEFT_SHOULDER
+	e.button_index = button
 	e.pressed = down
 	e.pressure = 1.0 if down else 0.0
 	Input.parse_input_event(e)
@@ -345,6 +368,7 @@ func describe(device: int) -> String:
 		parts.append("stick range %.2f/%.2f c %.2f/%.2f" % s["range"])
 	if l_click and not s["profile"]["has_lb"]:
 		parts.append("real LB found" if s["lb_real"] else "L click = LB")
+	parts.append("R click, C-stick up/down for the Custom list")
 	return ", ".join(parts)
 
 func current_problem(lang := "EN") -> String:

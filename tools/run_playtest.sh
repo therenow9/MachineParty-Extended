@@ -37,7 +37,8 @@
 #                                      --look hi: 3D drawn at the window's size instead (cl_playtest's look=hi; the trailer's look test).
 #                                      Movie Maker can't record it (it keeps a 960x540 corner), so it takes no --record:
 #                                      MP_LOOK_STILLS=<existing dir> in the environment saves a still every 30 frames instead.
-#                                      MP_LAUNCH_EXTRA="<key=value;...>" appends cl_playtest launch keys (tmstage, tmcam).
+#                                      MP_LAUNCH_EXTRA="<key=value;...>" appends cl_playtest launch keys (ownlobby, tmstage, tmcam,
+#                                      tmclear, tmdead, tmopt, ftie); with tmclear or ftie, PT_SHOTS=<existing dir> saves stills.
 #                                      --difficulty easy|normal|hard: the bots' level for this launch only; the saved
 #                                      Offline Bots config is neither read for it nor changed.
 #                                      --extra <mod dir>: also install that mod for the run (repeatable), such as

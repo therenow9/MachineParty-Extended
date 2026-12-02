@@ -27,7 +27,7 @@ const BUTTON_STEPS := [
 	["Z", "Press Z"], ["START", "Press START"],
 	["L_CLICK", "Squeeze L all the way until it clicks"],
 	["R_CLICK", "Squeeze R all the way until it clicks
-(in game mode nothing arrives: the game never gets R's click)"],
+(the adapter never sends R's click; in game mode the mod's own b15 arrives)"],
 ]
 const AXIS_STEPS := [
 	["L_ANALOG", "Squeeze L slowly to the bottom and hold"],

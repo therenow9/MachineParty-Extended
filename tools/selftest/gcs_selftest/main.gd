@@ -19,6 +19,15 @@ var _loader
 var api
 var sw
 
+const LANGS := ["EN", "ZHS", "ZHT", "ES", "ES_ES"]
+
+# text is in lang: Chinese has CJK, Spanish has none and isn't the English text en.
+func _in_lang(text: String, lang: String, en: String) -> bool:
+	match lang:
+		"ZHS", "ZHT": return _has_cjk(text)
+		"ES", "ES_ES": return not _has_cjk(text) and text != en
+	return not _has_cjk(text) and text == en
+
 func _has_cjk(text: String) -> bool:
 	for c in text:
 		if c.unicode_at(0) >= 0x3000:
@@ -314,8 +323,14 @@ func _run() -> void:
 		ok("circle limit doesn't pull an axis under its deadzone", edge.x >= 0.5 and edge.y > 0.8, edge)
 		say("INFO live deadzones: down %s, right %s, L trigger %s" % [gi.deadzones(1, 1.0), gi.deadzones(0, 1.0), gi.deadzones(4, 1.0)])
 		ok("live deadzones read", 0.5 in gi.deadzones(1, 1.0), gi.deadzones(1, 1.0))
-		ok("L click presses at threshold", G.l_click_step(false, 0.86, 0.85) and not G.l_click_step(false, 0.8, 0.85))
-		ok("L click holds until well released", G.l_click_step(true, 0.8, 0.85) and not G.l_click_step(true, 0.74, 0.85))
+		ok("L click presses at threshold", G.click_step(false, 0.86, 0.85) and not G.click_step(false, 0.8, 0.85))
+		ok("L click holds until well released", G.click_step(true, 0.8, 0.85) and not G.click_step(true, 0.74, 0.85))
+		var unbound := []
+		for action in InputMap.get_actions():
+			for e in InputMap.action_get_events(action):
+				if e is InputEventJoypadButton and e.button_index in [G.R_CLICK, G.C_UP, G.C_DOWN]:
+					unbound.append([action, e.button_index])
+		ok("no game action binds the R click's or the C-stick's buttons", unbound.is_empty(), unbound)
 		var dup16 := []
 		for i in 16:
 			dup16.append({"name": "Nintendo GameCube Controller", "guid": "x"})
@@ -326,16 +341,16 @@ func _run() -> void:
 		var clean := [{"name": "GameCube Controller Adapter"}, {"name": "GameCube Controller Adapter"}, {"name": "GameCube Controller Adapter"}, {"name": "GameCube Controller Adapter"}, {"name": "XInput Controller"}]
 		ok("4 adapter ports + 8BitDo fine", G.duplicate_problem(clean, true).is_empty())
 		say("INFO duplicate check here: '%s'" % gi.current_problem())
-		var langs := {"EN": "EN", "ZHS": "ZHS", "ZHT": "ZHT", "zh_CN": "ZHS", "zh-Hans": "ZHS", "zh_TW": "ZHT", "zh_HK": "ZHT", "DE": "EN", "JA": "EN"}
+		var langs := {"EN": "EN", "ZHS": "ZHS", "ZHT": "ZHT", "zh_CN": "ZHS", "zh-Hans": "ZHS", "zh_TW": "ZHT", "zh_HK": "ZHT", "DE": "EN", "JA": "EN", "ES": "ES", "ES_ES": "ES_ES", "es_ES": "ES_ES", "PT_BR": "EN"}
 		var wrong := langs.keys().filter(func(k): return G.lang_of(k) != langs[k])
-		ok("the game's language read as EN, ZHS or ZHT", wrong.is_empty(), wrong)
+		ok("the game's language read as EN, ZHS, ZHT, ES or ES_ES", wrong.is_empty(), wrong)
 		# 15 adapter pads and an 8BitDo: 15 duplicates with the fix off, 16 controllers (the limit) with it on.
 		var mixed: Array = dup16.slice(0, 15) + [{"name": "XInput Controller"}]
-		for lang in ["EN", "ZHS", "ZHT"]:
+		for lang in LANGS:
 			for fixed in [false, true]:
 				var text: String = G.duplicate_problem(mixed, fixed, lang)
 				var count := "16" if fixed else "15"
-				ok("duplicate problem in %s, fix %s, names %s" % [lang, fixed, count], text.contains(count) and _has_cjk(text) == (lang != "EN"), text)
+				ok("duplicate problem in %s, fix %s, names %s" % [lang, fixed, count], text.contains(count) and _in_lang(text, lang, G.duplicate_problem(mixed, fixed)), text)
 
 		# The live loop, on a fake device: _raw() stands in for SDL's events.
 		var fd := 15
@@ -367,6 +382,35 @@ func _run() -> void:
 		_raw(fd, 4, 0.035)  # below rest: scales to 0 again
 		await frames(3)
 		ok("released trigger noise stays 0", Input.get_joy_axis(fd, 4) == 0.0, Input.get_joy_axis(fd, 4))
+		_raw(fd, 5, 0.92)
+		await frames(3)
+		ok("full R squeeze reads 1", Input.get_joy_axis(fd, 5) > 0.99, Input.get_joy_axis(fd, 5))
+		ok("full R squeeze presses R's own button, not LB or RB", Input.is_joy_button_pressed(fd, G.R_CLICK) and not Input.is_joy_button_pressed(fd, JOY_BUTTON_LEFT_SHOULDER) and not Input.is_joy_button_pressed(fd, JOY_BUTTON_RIGHT_SHOULDER))
+		_raw(fd, 5, 0.80)
+		await frames(3)
+		ok("R click holds until well released", Input.is_joy_button_pressed(fd, G.R_CLICK))
+		_raw(fd, 5, 0.062)
+		await frames(3)
+		ok("R release lets go", not Input.is_joy_button_pressed(fd, G.R_CLICK) and Input.get_joy_axis(fd, 5) == 0.0)
+		_raw(fd, 4, 0.92)
+		await frames(3)
+		ok("L's squeeze presses LB, not R's button", Input.is_joy_button_pressed(fd, JOY_BUTTON_LEFT_SHOULDER) and not Input.is_joy_button_pressed(fd, G.R_CLICK))
+		_raw(fd, 4, 0.062)
+		_raw(fd, 3, -0.6)
+		await frames(3)
+		ok("C-stick up presses its button", Input.is_joy_button_pressed(fd, G.C_UP) and not Input.is_joy_button_pressed(fd, G.C_DOWN))
+		_raw(fd, 3, -0.45)
+		await frames(3)
+		ok("C-stick up holds until well back", Input.is_joy_button_pressed(fd, G.C_UP))
+		_raw(fd, 3, -0.35)
+		await frames(3)
+		ok("C-stick back lets go", not Input.is_joy_button_pressed(fd, G.C_UP))
+		_raw(fd, 3, 0.6)
+		await frames(3)
+		ok("C-stick down presses its button", Input.is_joy_button_pressed(fd, G.C_DOWN) and not Input.is_joy_button_pressed(fd, G.C_UP))
+		_raw(fd, 3, 0.0)
+		await frames(3)
+		ok("C-stick centred lets go", not Input.is_joy_button_pressed(fd, G.C_DOWN))
 		gi.untrack_pad(fd)
 		for a in 6:
 			_raw(fd, a, 0.0)
@@ -382,14 +426,26 @@ func _run() -> void:
 	var k := InputEventKey.new()
 	var narrowed: int = M.narrow_to([b0, b3, k], 3)
 	ok("narrowing moves pad bindings only", narrowed == 1 and b0.device == 3 and b3.device == 3 and k.device == 0, narrowed)
-	ok("old menus_any_pad: false is off", M.menu_pad_from(false) == "off")
-	ok("old menus_any_pad: true is the new default", M.menu_pad_from(true) == "first" and M.menu_pad_from("junk") == "first")
+	var carried := {
+		"menu_pad first": [{"menu_pad": "first"}, "any"], "menu_pad any": [{"menu_pad": "any"}, "any"],
+		"menu_pad off": [{"menu_pad": "off"}, "off"], "menu_pad junk": [{"menu_pad": "junk"}, "any"],
+		"menus_any_pad false": [{"menus_any_pad": false}, "off"], "menus_any_pad true": [{"menus_any_pad": true}, "any"],
+		"menus first over menu_pad": [{"menus": "first", "menu_pad": "off"}, "first"], "menus junk": [{"menus": 5}, "any"],
+		"menu_pad over menus_any_pad": [{"menu_pad": "off", "menus_any_pad": true}, "off"], "none": [{}, "any"],
+	}
+	var carried_wrong := carried.keys().filter(func(k): return M.menus_from(carried[k][0]) != carried[k][1])
+	ok("menus carried over from the old keys", carried_wrong.is_empty(), carried_wrong)
+	ok("an old key alone is rewritten once, menus never", M.menus_migrated({"menu_pad": "first"}) and M.menus_migrated({"menus_any_pad": true}) and not M.menus_migrated({"menus": "any", "menu_pad": "first"}) and not M.menus_migrated({}))
+	ok("menus defaults to any, and menu_pad is gone", M.DEFAULTS.get("menus") == "any" and not M.DEFAULTS.has("menu_pad"))
+	ok("menus orphaned: on a gone pad, or erased", M.menus_orphaned([13], [14]) and M.menus_orphaned([], [14]))
+	ok("menus not orphaned: on every pad, or on a connected one", not M.menus_orphaned([-1], []) and not M.menus_orphaned([13], [13, 14]) and not M.menus_orphaned([13, -1], []))
+	ok("an extra-controller problem warns once until it clears or changes", M.warn_now("x", "") and not M.warn_now("x", "x") and M.warn_now("y", "x") and not M.warn_now("", "x"))
 	var DT = api.detector.get_script() if api.detector != null else null
 	if DT != null:
 		ok("no claim in the first 1.5 s", not DT.claim_allowed(1499, 0, -1 << 40) and DT.claim_allowed(1500, 0, -1 << 40))
 		ok("no claim within 1.5 s of any pad connecting", not DT.claim_allowed(10000, 0, 9000) and DT.claim_allowed(10500, 0, 9000))
-	if api.config["menu_pad"] == "off":
-		say("INFO menu_pad is off in the config, live checks skipped")
+	if api.config["menus"] == "off":
+		say("INFO menus is off in the config, live checks skipped")
 	else:
 		for action in api.MENU_DIRECTIONS:
 			var live := InputMap.action_get_events(action).filter(func(e): return e is InputEventJoypadButton or e is InputEventJoypadMotion).map(func(e): return e.device)
@@ -427,11 +483,19 @@ func _run() -> void:
 			await frames(3)
 			gi2.untrack_pad(md)
 			_raw(md, 1, 0.0)
-		if api.config["menu_pad"] == "first" and api.detector != null:
+		if api.detector != null:
+			var menus0: String = api.config["menus"]
+			api.config["menus"] = "first"
 			await _menu_pad()
+			api.config["menus"] = "any"
+			await _menus_any()
+			api.config["menus"] = menus0
 
+	await _pad_connect_check()
 	await _minigame_controls()
 	await _lobby_drop_out()
+	await _playlist()
+	await _playlist_online()
 
 	say("step: the adapter hint's folder")
 	# Shown only when SDL claims the adapter twice, which headless never sees; the folder is the bundle's.
@@ -443,12 +507,17 @@ func _run() -> void:
 	var sixteen := []
 	for i in 16:
 		sixteen.append({"name": "Nintendo GameCube Controller", "guid": "x"})
-	for lang in ["EN", "ZHS", "ZHT"]:
+	var style_en: String = api.style_toast("EN")
+	var warn_en: String = api.duplicate_toast("EN", api.gc_input.duplicate_problem(sixteen, false) if api.gc_input != null else "")
+	for lang in LANGS:
 		var style: String = api.style_toast(lang)
-		ok("the prompt toast in %s" % lang, not style.is_empty() and _has_cjk(style) == (lang != "EN"), style)
+		ok("the prompt toast in %s" % lang, not style.is_empty() and _in_lang(style, lang, style_en), style)
 		var what: String = api.gc_input.duplicate_problem(sixteen, false, lang) if api.gc_input != null else ""
 		var warn: String = api.duplicate_toast(lang, what)
-		ok("the adapter toast in %s: the problem, the folder, two lines" % lang, warn.contains("16") and warn.contains(where) and warn.split("\n").size() == 2 and _has_cjk(warn) == (lang != "EN"), warn.c_escape())
+		ok("the adapter toast in %s: the problem, the folder, two lines" % lang, warn.contains("16") and warn.contains(where) and warn.split("\n").size() == 2 and _in_lang(warn, lang, warn_en), warn.c_escape())
+	var es: String = api.duplicate_toast("ES", api.gc_input.duplicate_problem(sixteen, false, "ES") if api.gc_input != null else "")
+	var es_es: String = api.duplicate_toast("ES_ES", api.gc_input.duplicate_problem(sixteen, false, "ES_ES") if api.gc_input != null else "")
+	ok("the two Spanish adapter toasts differ in the controller's word", es.contains("mandos") and es_es.contains("controles"), [es, es_es])
 	ok("the console's style line stays English", not _has_cjk(api._style_label()), api._style_label())
 	api.show_toast("", 0.0)
 	var toast: Label = api.get("_toast")
@@ -550,6 +619,410 @@ func _menu_pad() -> void:
 	api._on_pad_pressed(13, t0 + 9000)
 	ok("the next pad to press takes them", api.menu_pad == 13 and _stick_down(13) and not _stick_down(14), api.menu_pad)
 	api._on_menu_pad_connection(13, false)
+
+# menus: any. A lobby's host pad keeps the main menu while it is connected; once
+# no connected pad holds them, every pad does.
+func _menus_any() -> void:
+	say("step: menus any")
+	var reg: Dictionary = _loader.registry("gamecube_support")
+	var pads0: Callable = api.pads
+	var connected := [13, 14]
+	api.pads = func(): return connected
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	await frames(10)
+	api._on_pad_pressed(14, api.detector._started + 9500)
+	ok("any: a press claims nothing", api.menu_pad == -1 and reg.get("menu_pad") == -1, api.menu_pad)
+	ok("any: every pad moves the main menu", _stick_down(13) and _stick_down(14))
+	_lobby_host(13)
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	await frames(10)
+	ok("any: after a lobby its host's pad keeps the main menu while connected", _pads_of("ui_down").all(func(d): return d == 13) and _stick_down(13) and not _stick_down(14), _pads_of("ui_down"))
+	api._on_menu_pad_connection(14, false)
+	ok("any: another pad leaving changes nothing", _pads_of("ui_down").all(func(d): return d == 13), _pads_of("ui_down"))
+	api._on_menu_pad_connection(13, false)
+	ok("any: the host's pad leaving the main menu gives the menus to every pad", _stick_down(14) and _pads_of("ui_down").all(func(d): return d == -1), _pads_of("ui_down"))
+	connected.erase(13)
+	_lobby_host(13)
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	await frames(10)
+	ok("any: back at the main menu with the host's pad gone, every pad has them", _stick_down(14) and _pads_of("ui_down").all(func(d): return d == -1), _pads_of("ui_down"))
+	_lobby_host(-1)
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	await frames(10)
+	ok("any: bindings a lobby erased come back for every pad", _stick_down(14) and _pads_of("ui_down").size() == _stored_pads_of("ui_down").size(), _pads_of("ui_down"))
+	api.pads = pads0
+
+# An adapter plugged in after launch can fill the pad slots too, so a connect
+# looks for extra controllers again once the pads settle.
+func _pad_connect_check() -> void:
+	say("step: extra controllers looked for after a connect")
+	if api.gc_input == null:
+		say("INFO gc_input not loaded, skipped")
+		return
+	api.problem = "stale"
+	api._on_pad_connected(15, true)
+	await get_tree().create_timer(1.0).timeout
+	ok("the look waits for the pads to settle", api.problem == "stale", api.problem)
+	api._on_pad_connected(15, true)
+	await get_tree().create_timer(1.0).timeout
+	ok("another connect restarts the wait", api.problem == "stale", api.problem)
+	await get_tree().create_timer(0.8).timeout
+	ok("then it looks again", api.problem == api.gc_input.current_problem(), [api.problem, api.gc_input.current_problem()])
+
+const PLAYLIST_ACTIONS := ["playlist_add", "playlist_remove", "playlist_move_up", "playlist_move_down"]
+const LIST_ITEM := "res://modules/minigame_list_handler/components/minigame_list_item/minigame_list_item.gd"
+
+# Each pad binding of an action as "b<button>@<device>" or "a<axis><sign>@<device>", sorted.
+func _bindings(action: String) -> Array:
+	var got := []
+	for e in InputMap.action_get_events(action):
+		if e is InputEventJoypadButton:
+			got.append("b%d@%d" % [e.button_index, e.device])
+		elif e is InputEventJoypadMotion:
+			got.append("a%d%s@%d" % [e.axis, "+" if e.axis_value > 0 else "-", e.device])
+	got.sort()
+	return got
+
+func _list_bindings() -> Dictionary:
+	var d := {}
+	for a in PLAYLIST_ACTIONS:
+		d[a] = _bindings(a)
+	return d
+
+# Better Couch Lobby's set_device on the list's actions: every pad binding, stored
+# and live, onto one device, and the stored ones put back.
+func _narrow_playlist(device: int) -> void:
+	for a in PLAYLIST_ACTIONS:
+		var stored: Array = ProjectSettings.get_setting("input/" + a)["events"].filter(func(e): return e is InputEventJoypadButton or e is InputEventJoypadMotion)
+		for e in stored:
+			e.device = device
+		for e in InputMap.action_get_events(a):
+			if e is InputEventJoypadButton or e is InputEventJoypadMotion:
+				e.device = device
+		for e in stored:
+			if not InputMap.action_has_event(a, e):
+				InputMap.action_add_event(a, e)
+
+# Only this item acts on pad events; the game's own focus never sets it (the
+# input device is Keyboard), and its re-focus after a move clears it.
+func _focus(items: Array, item) -> void:
+	for i in items:
+		i.focused = i == item
+
+func _squeeze(device: int, axis: int) -> void:
+	_raw(device, axis, 0.92)
+	await frames(3)
+	_raw(device, axis, 0.062)
+	await frames(3)
+
+func _flick(device: int, value: float) -> void:
+	_raw(device, 3, value)
+	await frames(3)
+	_raw(device, 3, 0.0)
+	await frames(3)
+	await get_tree().create_timer(0.2).timeout  # the list re-focuses 0.1 s after a move
+
+func _raw_press(device: int, axis: int) -> void:
+	_raw(device, axis, 1.0)
+	await frames(2)
+	_raw(device, axis, 0.0)
+	await frames(2)
+	await get_tree().create_timer(0.2).timeout
+
+func _rounds(item) -> int:
+	return item.rounds if is_instance_valid(item) else -1
+
+# R on a GameCube pad, or RB on another pad; returns the selected item's round change.
+func _add_once(item, device: int, gamecube: bool) -> int:
+	var r0 := _rounds(item)
+	if gamecube:
+		await _squeeze(device, 5)
+	else:
+		await _press(device, JOY_BUTTON_RIGHT_SHOULDER)
+	return _rounds(item) - r0
+
+# The Custom game's list on the real local lobby, while an adapter is handled:
+# every pad's add, remove and move done once per press; a GameCube pad with R,
+# L and the C-stick, other pads with RB, LB, RT and LT. Accept and Shuffle are
+# never pressed: both save the playlist.
+func _playlist() -> void:
+	say("step: the Custom list")
+	var P: GDScript = api.playlist_controls
+	ok("playlist controls loaded", P != null)
+	var gi = api.gc_input
+	if P == null or gi == null:
+		return
+	var G = gi.get_script()
+	var LI = load(LIST_ITEM)
+	ok("a GameCube pad's presses are gc_input's buttons and LB", P.GC_PRESSES == {G.R_CLICK: "playlist_add", JOY_BUTTON_LEFT_SHOULDER: "playlist_remove", G.C_UP: "playlist_move_up", G.C_DOWN: "playlist_move_down"}, P.GC_PRESSES)
+	ok("another pad's presses are the game's RB, LB, RT and LT", P.OTHER_PRESSES == {JOY_BUTTON_RIGHT_SHOULDER: "playlist_add", JOY_BUTTON_LEFT_SHOULDER: "playlist_remove"} and P.OTHER_TRIGGERS == {JOY_AXIS_TRIGGER_RIGHT: "playlist_move_up", JOY_AXIS_TRIGGER_LEFT: "playlist_move_down"})
+	ok("the list item's kinds as the game numbers them", P.ALL == LI.BehaviourType.All and P.SELECTED == LI.BehaviourType.Selected)
+	ok("rule: who may press is where the game's binding was", P.may_press([-1], 11) and P.may_press([11], 11) and not P.may_press([11], 12) and not P.may_press([2147483647], 11) and not P.may_press([], 11))
+	ok("rule: nothing while the list is closed or no adapter pad is handled", P.plan(false, [12]).is_empty() and P.plan(true, []).is_empty() and not P.plan(true, [12]).is_empty())
+
+	get_tree().change_scene_to_file("res://scenes/local_lobby/local_lobby.tscn")
+	await frames(30)
+	await get_tree().create_timer(1.0).timeout
+	var lobby = get_tree().current_scene
+	var handler = lobby.playlist_handler
+	var helpers: Array = handler.get_children().filter(func(c): return String(c.name).begins_with(api.PLAYLIST_CONTROLS_NAME))
+	ok("one playlist helper on the lobby's list", helpers.size() == 1, helpers.size())
+	if helpers.size() != 1:
+		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+		await frames(10)
+		return
+	var helper = helpers[0]
+	var g := 12
+	var g2 := 13
+	var o := 11
+	gi.track_pad(g, "030096ea790000004618000000000000", "0079:1846")
+	gi.track_pad(g2, "030096ea790000004618000000000000", "0079:1846")
+	for d in [g, g2, o]:
+		for a in 6:
+			_raw(d, a, 0.0)
+	helper.pads = func(): return [g, g2, o]
+	var input0 = GameManager.current_input_device
+	GameManager.current_input_device = GameManager.InputDevice.Keyboard
+	# RB and LB are also the lobby's join; the test's pads must not take a seat.
+	var q0 := [lobby.is_processing(), lobby.is_physics_processing(), lobby.is_processing_input(), lobby.is_processing_unhandled_input()]
+	_quiet(lobby)
+	await frames(3)
+	var before := _snapshot(PLAYLIST_ACTIONS, true)
+	var closed := {"playlist_add": ["b10@-1"], "playlist_remove": ["b9@-1"], "playlist_move_up": ["a5+@-1"], "playlist_move_down": ["a4+@-1"]}
+	ok("closed: the list's bindings are the game's", _list_bindings() == closed, _list_bindings())
+	_raw(g, 5, 0.5)
+	await frames(3)
+	ok("precondition: a GameCube pad's half R presses move-up while the list is closed", Input.is_action_pressed("playlist_move_up"))
+	handler.set_active(true)
+	await get_tree().create_timer(0.5).timeout
+	await frames(2)
+	ok("the list is open", handler.active)
+	ok("a GameCube pad's R held as the list opens is let go", not Input.is_action_pressed("playlist_move_up"))
+	_raw(g, 5, 0.062)
+	await frames(3)
+	var opened := {"playlist_add": [], "playlist_remove": [], "playlist_move_up": [], "playlist_move_down": []}
+	ok("open: the game's list has no pad bindings", _list_bindings() == opened, _list_bindings())
+	await frames(3)
+	ok("applying again every frame changes nothing", _list_bindings() == opened, _list_bindings())
+
+	handler._on_reset_button_pressed()
+	for id in Globals.CustomMinigamesWhitelist.slice(0, 3):
+		handler.add_minigame_button(LI.BehaviourType.Selected, id)
+	await frames(2)
+	var sel: Array = handler.selected_minigames_list_items
+	var all_items: Array = handler.all_minigames_list_items
+	var items: Array = sel + all_items
+	ok("precondition: three selected games", sel.size() == 3, sel.size())
+	var first = sel[0]
+	_focus(items, first)
+	await _squeeze(g, 5)
+	ok("GameCube R adds a round to a selected game", _rounds(first) == 2, _rounds(first))
+	await _press(g, JOY_BUTTON_RIGHT_SHOULDER)
+	ok("GameCube Z adds nothing", _rounds(first) == 2, _rounds(first))
+	_raw(g, 5, 0.5)
+	await frames(3)
+	_raw(g, 5, 0.062)
+	await frames(3)
+	ok("GameCube half R doesn't move it", sel.find(first) == 0, sel.find(first))
+	await _squeeze(g, 4)
+	ok("GameCube L takes a round off, without moving it", _rounds(first) == 1 and sel.find(first) == 0, [_rounds(first), sel.find(first)])
+	var drift := []
+	for i in 5:
+		await _squeeze(g, 5)
+		if _rounds(first) != 2:
+			drift.append(["R", i, _rounds(first)])
+		await _squeeze(g, 4)
+		if _rounds(first) != 1:
+			drift.append(["L", i, _rounds(first)])
+	ok("ten squeezes, R and L in turn: one round each, whatever the frame timing", drift.is_empty(), drift)
+	_raw(g, 5, 0.92)
+	_raw(g2, 0, 0.6)
+	await frames(3)
+	ok("GameCube R adds once with another pad's stick moving that frame", _rounds(first) == 2, _rounds(first))
+	_raw(g, 5, 0.062)
+	_raw(g2, 0, 0.0)
+	await frames(3)
+
+	var third = sel[2]
+	_focus(items, third)
+	await _flick(g, -0.7)
+	ok("C-stick up moves a selected game one place", sel.find(third) == 1, sel.find(third))
+	_focus(items, third)
+	await _flick(g, -0.7)
+	_focus(items, third)
+	await _flick(g, 0.7)
+	ok("C-stick down moves it one place back", sel.find(third) == 1, sel.find(third))
+
+	_focus(items, first)
+	var rounds0: int = _rounds(first)
+	await _press(o, JOY_BUTTON_RIGHT_SHOULDER)
+	ok("another pad's RB adds", _rounds(first) == rounds0 + 1, _rounds(first))
+	await _press(o, JOY_BUTTON_LEFT_SHOULDER)
+	ok("another pad's LB takes a round off", _rounds(first) == rounds0, _rounds(first))
+	_focus(items, third)
+	await _raw_press(o, 5)
+	ok("another pad's RT moves up", sel.find(third) == 0, sel.find(third))
+	_focus(items, third)
+	await _raw_press(o, 4)
+	ok("another pad's LT moves down", sel.find(third) == 1, sel.find(third))
+	_focus(items, third)
+	_raw(o, 4, 0.5)
+	await frames(2)
+	_raw(o, 4, 0.7)
+	await frames(2)
+	_raw(o, 4, 0.0)
+	await frames(2)
+	await get_tree().create_timer(0.2).timeout
+	ok("another pad's LT held deeper moves once", sel.find(third) == 2, sel.find(third))
+	_focus(items, third)
+	await _raw_press(o, 5)
+	_focus(items, third)
+	await _flick(o, -0.7)
+	ok("another pad's C-stick does nothing", sel.find(third) == 1, sel.find(third))
+	_focus(items, first)
+	rounds0 = _rounds(first)
+	_button(o, JOY_BUTTON_RIGHT_SHOULDER, true)
+	_raw(o, 0, 0.3)
+	await frames(2)
+	_button(o, JOY_BUTTON_RIGHT_SHOULDER, false)
+	_raw(o, 0, 0.0)
+	await frames(2)
+	ok("another pad's RB adds once with a stick event that frame", _rounds(first) == rounds0 + 1, _rounds(first) - rounds0)
+
+	var game_all = all_items.filter(func(i): return i.visible)[0]
+	_focus(items, game_all)
+	var count0: int = sel.size()
+	await _squeeze(g, 5)
+	game_all.focused = false
+	ok("GameCube R adds a game from the list of all games", sel.size() == count0 + 1 and not game_all.visible, sel.size())
+
+	# With a pad in use the game's add waits a physics frame before hiding the game;
+	# an adapter stick moving then must not add it again.
+	GameManager.current_input_device = GameManager.InputDevice.Controller
+	var adds := {"moving": [], "still": []}
+	for how in adds:
+		for t in 4:
+			handler._on_reset_button_pressed()
+			await frames(2)
+			var it = handler.all_minigames_list_items.filter(func(i): return i.visible)[0]
+			_focus(handler.all_minigames_list_items + handler.selected_minigames_list_items, it)
+			var n0: int = handler.selected_minigames_list_items.size()
+			_button(o, JOY_BUTTON_RIGHT_SHOULDER, true)
+			for k in 6:
+				if how == "moving":
+					_raw(g2, 0, 0.3 if k % 2 == 0 else 0.32)
+				await frames(1)
+			_button(o, JOY_BUTTON_RIGHT_SHOULDER, false)
+			_raw(g2, 0, 0.0)
+			await frames(3)
+			await get_tree().create_timer(0.1).timeout
+			adds[how].append(handler.selected_minigames_list_items.size() - n0)
+	ok("another pad's RB on the list of all games adds once per press, an adapter stick moving or not", adds["moving"] == [1, 1, 1, 1] and adds["still"] == [1, 1, 1, 1], adds)
+	GameManager.current_input_device = GameManager.InputDevice.Keyboard
+	handler._on_reset_button_pressed()
+	for id in Globals.CustomMinigamesWhitelist.slice(0, 1):
+		handler.add_minigame_button(LI.BehaviourType.Selected, id)
+	await frames(2)
+	first = handler.selected_minigames_list_items[0]
+	items = handler.all_minigames_list_items + handler.selected_minigames_list_items
+	_focus(items, first)
+
+	MultiplayerInput.reload_defaults()
+	await frames(2)
+	ok("re-applied after the game reloads the InputMap", _list_bindings() == opened, _list_bindings())
+	_narrow_playlist(o)
+	await frames(2)
+	var by := [await _add_once(first, o, false), await _add_once(first, g, true)]
+	ok("a lobby's host is another pad: its RB adds, a GameCube pad's R doesn't", by == [1, 0] and _list_bindings() == opened, [by, _list_bindings()])
+	_narrow_playlist(g)
+	await frames(2)
+	by = [await _add_once(first, o, false), await _add_once(first, g, true)]
+	ok("a lobby's host is a GameCube pad: its R adds, another pad's RB doesn't", by == [0, 1], by)
+	_narrow_playlist(2147483647)
+	await frames(2)
+	by = [await _add_once(first, o, false), await _add_once(first, g, true)]
+	ok("a lobby's no-pad id: no pad adds", by == [0, 0], by)
+	_narrow_playlist(-1)
+	await frames(2)
+	by = [await _add_once(first, o, false), await _add_once(first, g, true)]
+	ok("back to every pad: both add", by == [1, 1] and _list_bindings() == opened, [by, _list_bindings()])
+
+	for i in handler.all_minigames_list_items + handler.selected_minigames_list_items:
+		if is_instance_valid(i):
+			i.focused = false
+	handler.set_active(false)
+	await get_tree().create_timer(0.5).timeout
+	await frames(2)
+	ok("closed again: every binding as it was, the same objects", _same(before, _snapshot(PLAYLIST_ACTIONS, true)))
+	handler.set_active(true)
+	await get_tree().create_timer(0.5).timeout
+	await frames(2)
+	ok("precondition: open again", _list_bindings() == opened, _list_bindings())
+	lobby.set_process(q0[0])
+	lobby.set_physics_process(q0[1])
+	lobby.set_process_input(q0[2])
+	lobby.set_process_unhandled_input(q0[3])
+	ok("nobody took a seat", lobby.player_data.is_empty(), lobby.player_data.keys())
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	await frames(10)
+	ok("the lobby gone with the list open: every binding as it was", _same(before, _snapshot(PLAYLIST_ACTIONS, true)))
+	gi.untrack_pad(g)
+	gi.untrack_pad(g2)
+	for d in [g, g2, o]:
+		for a in 6:
+			_raw(d, a, 0.0)
+	GameManager.current_input_device = input0
+
+const DEBUG_LOBBY := "res://scenes/debug_lobby/debug_lobby.tscn"
+
+# The online lobbies' list is the same PlaylistHandler script; the game's debug
+# lobby has one too and loads without a room.
+func _playlist_online() -> void:
+	say("step: the Custom list in an online lobby")
+	var gi = api.gc_input
+	if api.playlist_controls == null or gi == null:
+		return
+	get_tree().change_scene_to_file(DEBUG_LOBBY)
+	await frames(30)
+	await get_tree().create_timer(1.0).timeout
+	var lobby = get_tree().current_scene
+	var handler = lobby.get("playlist_handler") if lobby != null else null
+	ok("the debug lobby has a playlist", handler != null)
+	if handler == null:
+		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+		await frames(10)
+		return
+	var helpers: Array = handler.get_children().filter(func(c): return String(c.name).begins_with(api.PLAYLIST_CONTROLS_NAME))
+	ok("one playlist helper on the online lobby's list", helpers.size() == 1, helpers.size())
+	if helpers.size() == 1:
+		var g := 12
+		gi.track_pad(g, "030096ea790000004618000000000000", "0079:1846")
+		for a in 6:
+			_raw(g, a, 0.0)
+		helpers[0].pads = func(): return [g]
+		await frames(3)
+		var before := _snapshot(PLAYLIST_ACTIONS, true)
+		handler.set_active(true)
+		await get_tree().create_timer(0.5).timeout
+		await frames(2)
+		var none := {"playlist_add": [], "playlist_remove": [], "playlist_move_up": [], "playlist_move_down": []}
+		ok("online: the game's list has no pad bindings while it is open", handler.active and _list_bindings() == none, _list_bindings())
+		handler.set_active(false)
+		await get_tree().create_timer(0.5).timeout
+		await frames(2)
+		ok("online: every binding back when it closes", _same(before, _snapshot(PLAYLIST_ACTIONS, true)))
+		handler.set_active(true)
+		await get_tree().create_timer(0.5).timeout
+		await frames(2)
+		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+		await frames(10)
+		ok("online: every binding back when the lobby goes with the list open", _same(before, _snapshot(PLAYLIST_ACTIONS, true)))
+		gi.untrack_pad(g)
+		for a in 6:
+			_raw(g, a, 0.0)
+		return
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	await frames(10)
 
 func _briefing_row(key: String, rel: String) -> Node:
 	var row = load(LABEL).instantiate()

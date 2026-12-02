@@ -53,10 +53,11 @@ const DEFAULTS := {
 	"l_click_threshold": 0.85,
 	"adapter_overrides": {},
 	"warn_duplicates": true,
-	"menu_pad": "first",
+	"menus": "any",
 }
-# first: the first pad to press a button steers the menus; any: every pad does;
-# off: the game's own rule (directions on device 0 only).
+# menus: any: every pad steers the menus, and after a local lobby its host's pad
+# while it stays connected; first: the first pad to press a button; off: the
+# game's own rule (directions on device 0 only).
 const MENU_PADS := ["first", "any", "off"]
 const MENU_DIRECTIONS := ["ui_up", "ui_down", "ui_left", "ui_right"]
 const MAIN_MENU := "res://scenes/main_menu/scripts/main_menu.gd"
@@ -71,6 +72,9 @@ const CONTROL_ROW := "res://modules/user_interface/intermission_control_input_la
 const BRIEFING_GLYPHS_NAME := "GcBriefingGlyphs"
 const LOBBY_PANEL := "res://scenes/local_lobby/scripts/local_lobby_player_controls.gd"
 const DROP_OUT_NAME := "GcLobbyDropOut"
+# The Custom game's minigame list, in the local and the online lobby.
+const PLAYLIST := "res://scenes/lobby/components/playlist_handler.gd"
+const PLAYLIST_CONTROLS_NAME := "GcPlaylistControls"
 const TOAST_SECONDS := 1.5
 const WARN_SECONDS := 10.0
 
@@ -82,7 +86,11 @@ var gc_input: Node
 var minigame_controls: GDScript
 var briefing_glyphs: GDScript
 var lobby_drop_out: GDScript
+var playlist_controls: GDScript
 var problem := ""
+var pads := Callable(Input, "get_connected_joypads")  # replaced by the self-test
+var _warned := ""
+var _check_serial := 0
 var _loader
 var _dir := ""
 var _hotkey := KEY_NONE
@@ -98,7 +106,7 @@ func _mod_init(loader) -> void:
 	_dir = get_meta("mpml_dir") if has_meta("mpml_dir") else loader.dir_of(MOD_ID)
 	config = load_config()
 	loader.registry(MOD_ID)["menu_pad"] = -1
-	if config["menu_pad"] != "off":
+	if config["menus"] != "off":
 		note("menu directions take any pad (%d pad bindings changed)" % open_menu_directions())
 	if loader.has_api("on_scene_script"):
 		loader.on_scene_script(MAIN_MENU, _on_main_menu)
@@ -120,6 +128,7 @@ func _mod_init(loader) -> void:
 	note("%d prompt textures taken over (style %s, art %s)" % [swapper.proxies.size(), config["style"], config["art"]])
 	_hook_minigames(loader)
 	_hook_lobby(loader)
+	_hook_playlist(loader)
 
 # Deferred past the loader's _mod_ready loop: hosted in Extended's bundle this mod starts at
 # Extended's priority, before the Debug Console has built its input line.
@@ -165,6 +174,7 @@ func _mod_ready(loader) -> void:
 		gc_input.overrides = config["adapter_overrides"]
 		add_child.call_deferred(gc_input)
 		_check_duplicates.call_deferred()
+		Input.joy_connection_changed.connect(_on_pad_connected)
 
 	var key: String = config["hotkey"]
 	_hotkey = OS.find_keycode_from_string(key) if not key.is_empty() else KEY_NONE
@@ -174,21 +184,38 @@ func _mod_ready(loader) -> void:
 		note("another load took back: " + ", ".join(lost))
 	_apply()
 
-# SDL connects pads over the first frames, so look once things settle.
+# SDL connects an adapter's pads over several frames, so look once they settle:
+# after launch, and after each connect, since an adapter plugged in later can
+# fill the pad slots too. Each connect restarts the wait.
 func _check_duplicates() -> void:
+	_check_serial += 1
+	var mine := _check_serial
 	await get_tree().create_timer(1.5, true, false, true).timeout
+	if mine != _check_serial:
+		return
 	problem = gc_input.current_problem()
-	if problem.is_empty():
+	var warn := warn_now(problem, _warned)
+	_warned = problem
+	if not warn:
 		return
 	note("%s; %s" % [problem, _duplicate_hint()])
 	if config["warn_duplicates"]:
 		var lang := _lang()
 		show_toast(duplicate_toast(lang, gc_input.current_problem(lang)), WARN_SECONDS)
 
+# A problem warns once until it clears or changes, so a reconnect doesn't repeat it.
+static func warn_now(problem: String, warned: String) -> bool:
+	return not problem.is_empty() and problem != warned
+
+func _on_pad_connected(_device: int, connected: bool) -> void:
+	if connected:
+		_check_duplicates()
+
 # what: duplicate_problem()'s text, in the same language.
 func duplicate_toast(lang: String, what: String) -> String:
 	return _pick(lang, "GameCube adapter: %s.\nTo fix: %s.", "GameCube 适配器：%s。\n解决方法：%s。",
-		"GameCube 轉接器：%s。\n解決方法：%s。") % [what, _duplicate_hint(lang)]
+		"GameCube 轉接器：%s。\n解決方法：%s。", "Adaptador de GameCube: %s.\nSolución: %s.",
+		"Adaptador de GameCube: %s.\nSolución: %s.") % [what, _duplicate_hint(lang)]
 
 # The .bat sits in this mod's folder: mods/gamecube_support, or inside Extended's bundle folder.
 func _duplicate_hint(lang := "EN") -> String:
@@ -197,14 +224,16 @@ func _duplicate_hint(lang := "EN") -> String:
 		folder = _dir.get_base_dir().get_file().path_join(folder)
 	return _pick(lang, "run fix-gamecube-adapter.bat in the mods/%s folder, then fully restart Steam",
 		"运行 mods/%s 文件夹中的 fix-gamecube-adapter.bat，然后完全重启 Steam",
-		"執行 mods/%s 資料夾中的 fix-gamecube-adapter.bat，然後完全重新啟動 Steam") % folder
+		"執行 mods/%s 資料夾中的 fix-gamecube-adapter.bat，然後完全重新啟動 Steam",
+		"ejecuta fix-gamecube-adapter.bat en la carpeta mods/%s y reinicia Steam por completo",
+		"ejecuta fix-gamecube-adapter.bat en la carpeta mods/%s y reinicia Steam por completo") % folder
 
 # The game's language for the toasts; English if gc_input, which holds the mapping, failed to load.
 func _lang() -> String:
 	return gc_input.lang_of(TranslationServer.get_locale()) if gc_input != null else "EN"
 
-func _pick(lang: String, en: String, zhs: String, zht: String) -> String:
-	return gc_input.pick(lang, en, zhs, zht) if gc_input != null else en
+func _pick(lang: String, en: String, zhs: String, zht: String, es: String, es_es: String) -> String:
+	return gc_input.pick(lang, en, zhs, zht, es, es_es) if gc_input != null else en
 
 func _make(file: String) -> Node:
 	var s: GDScript = _loader.compile(_dir.path_join(file))
@@ -265,6 +294,24 @@ func _on_lobby_panel(panel: Node) -> void:
 	helper.name = DROP_OUT_NAME
 	helper.api = self
 	panel.add_child.call_deferred(helper)
+
+func _hook_playlist(loader) -> void:
+	if not loader.has_api("on_scene_script"):
+		return
+	playlist_controls = loader.compile(_dir.path_join("playlist_controls.gd"))
+	if playlist_controls == null:
+		note("failed to load playlist_controls.gd, the Custom list keeps the game's controls")
+		return
+	loader.on_scene_script(PLAYLIST, _on_playlist)
+
+# Runs while the lobby is entering the tree; the helper is added once it has finished.
+func _on_playlist(handler: Node) -> void:
+	if handler.get_node_or_null(PLAYLIST_CONTROLS_NAME) != null:
+		return
+	var helper: Node = playlist_controls.new()
+	helper.name = PLAYLIST_CONTROLS_NAME
+	helper.api = self
+	handler.add_child.call_deferred(helper)
 
 # On a minigame player or the main menu. The hook fires again when the node
 # re-enters the tree; one helper is kept.
@@ -341,8 +388,10 @@ func set_menu_device(device: int) -> int:
 # closes; the main menu takes them back.
 func _on_main_menu(menu: Node) -> void:
 	_main_menu = menu
-	if config["menu_pad"] == "first":
+	if config["menus"] == "first":
 		set_menu_device(menu_pad)
+	elif config["menus"] == "any":
+		_free_orphaned_menus(-1)
 	if minigame_controls != null:
 		_attach_controls(menu, minigame_controls.MAIN_MENU)
 
@@ -350,13 +399,29 @@ func _at_main_menu() -> bool:
 	return is_instance_valid(_main_menu) and _main_menu.is_inside_tree()
 
 func _on_pad_pressed(device: int, now: int) -> void:
-	if config["menu_pad"] != "first" or menu_pad >= 0 or not detector.may_claim(now):
+	if config["menus"] != "first" or menu_pad >= 0 or not detector.may_claim(now):
 		return
 	_set_menu_pad(device)
 
 func _on_menu_pad_connection(device: int, connected: bool) -> void:
 	if not connected and device == menu_pad:
 		_set_menu_pad(-1)
+	if not connected and config["menus"] == "any" and _at_main_menu():
+		_free_orphaned_menus(device)
+
+# A local lobby leaves the menus on its host's pad. Once no connected pad holds
+# them (unplugged, or back under another id), they go back to every pad.
+# gone: a pad that is disconnecting, which may still be listed.
+func _free_orphaned_menus(gone: int) -> void:
+	var connected: Array = pads.call().filter(func(d): return d != gone)
+	var devices: Array = InputMap.action_get_events(&"ui_accept").filter(
+		func(e): return e is InputEventJoypadButton or e is InputEventJoypadMotion).map(func(e): return e.device)
+	if menus_orphaned(devices, connected):
+		note("no connected pad has the menus, every pad takes them (%d pad bindings changed)" % set_menu_device(-1))
+
+# devices: the menus' pad bindings' devices (none left: the lobby erased them).
+static func menus_orphaned(devices: Array, connected: Array) -> bool:
+	return not devices.has(-1) and not devices.any(func(d): return d in connected)
 
 func _set_menu_pad(device: int) -> void:
 	menu_pad = device
@@ -429,12 +494,12 @@ func cycle_style() -> void:
 	show_toast(style_toast(_lang()))
 
 func style_toast(lang: String) -> String:
-	return _pick(lang, "Button prompts: ", "按键提示：", "按鍵提示：") + _style_label(lang)
+	return _pick(lang, "Button prompts: ", "按键提示：", "按鍵提示：", "Iconos de botones: ", "Íconos de botones: ") + _style_label(lang)
 
 func _style_label(lang := "EN") -> String:
-	var showing := "GameCube" if is_showing_gamecube() else _pick(lang, "vanilla", "原版", "原版")
+	var showing := "GameCube" if is_showing_gamecube() else _pick(lang, "vanilla", "原版", "原版", "originales", "originales")
 	if config["style"] == "auto":
-		return _pick(lang, "auto (now %s)", "自动（当前 %s）", "自動（目前 %s）") % showing
+		return _pick(lang, "auto (now %s)", "自动（当前 %s）", "自動（目前 %s）", "auto (ahora %s)", "auto (ahora %s)") % showing
 	return showing
 
 func get_status() -> Dictionary:
@@ -540,21 +605,31 @@ func load_config() -> Dictionary:
 		cfg["button_layout"] = DEFAULTS["button_layout"]
 	if not cfg["stick_calibration"] in CALIBRATIONS:
 		cfg["stick_calibration"] = DEFAULTS["stick_calibration"]
-	if not cfg["menu_pad"] in MENU_PADS:
-		cfg["menu_pad"] = DEFAULTS["menu_pad"]
-	var migrated: bool = parsed.has("menus_any_pad") and not parsed.has("menu_pad")
+	cfg["menus"] = menus_from(parsed)
+	var migrated := menus_migrated(parsed)
 	if migrated:
-		cfg["menu_pad"] = menu_pad_from(parsed["menus_any_pad"])
-		note("menus_any_pad is now menu_pad: \"%s\"" % cfg["menu_pad"])
+		note("%s is now menus: \"%s\"" % ["menu_pad" if parsed.has("menu_pad") else "menus_any_pad", cfg["menus"]])
 	if path == OLD_CONFIG_PATH:
 		note("settings carried over from " + OLD_CONFIG_PATH)
 	if migrated or path == OLD_CONFIG_PATH:
 		_write(cfg)
 	return cfg
 
-# The old key's true was its default, so it maps to the new default.
-static func menu_pad_from(any_pad) -> String:
-	return "off" if any_pad is bool and not any_pad else DEFAULTS["menu_pad"]
+# The setting was menus_any_pad (true or false), then menu_pad, whose "first"
+# every file got at its first launch. Both carry over as "any" unless they had
+# the menus off; the newest key present wins.
+static func menus_from(parsed: Dictionary) -> String:
+	if parsed.has("menus"):
+		var v = parsed["menus"]
+		return v if v is String and v in MENU_PADS else DEFAULTS["menus"]
+	if parsed.has("menu_pad"):
+		return "off" if parsed["menu_pad"] is String and parsed["menu_pad"] == "off" else "any"
+	if parsed.has("menus_any_pad"):
+		return "off" if parsed["menus_any_pad"] is bool and not parsed["menus_any_pad"] else "any"
+	return DEFAULTS["menus"]
+
+static func menus_migrated(parsed: Dictionary) -> bool:
+	return not parsed.has("menus") and (parsed.has("menu_pad") or parsed.has("menus_any_pad"))
 
 func save_config() -> void:
 	_write(config)

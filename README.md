@@ -2,16 +2,16 @@
 
 [![Eight players in the wheat field, in More Cosmetics' hats and glasses, under the Machine Party: Extended logo](images/thumb_1280.jpg)](https://youtu.be/rwQyxxX0Bdo)
 
-### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.1.2/Machine-Party-Extended-1.1.2.zip) (6.4 MB)
-### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.1.2/Machine-Party-Extended-1.1.2-with-GameCube.zip) (6.5 MB)
+### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.2.0/Machine-Party-Extended-1.2.0.zip) (6.4 MB)
+### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.2.0/Machine-Party-Extended-1.2.0-with-GameCube.zip) (6.6 MB)
 
 **[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)**
 
 [All downloads](https://github.com/therenow9/MachineParty-Extended/releases/latest), including each mod on its own.
 
-Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.1.2,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
+Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.2.0,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
 
-It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16).
+It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16). [Offline Bots](#playing-with-bots) isn't included, but it's fully supported: add bots to a couch game, or try Extended with nobody else around.
 
 AI assisted: written with Claude (Anthropic's AI model) under my direction and tested by me in the game.
 
@@ -33,8 +33,18 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 - **A cleaner split-screen HUD.** No device list, and at 5 to 8 in Chisel Gauntlet, The Filter and Inside Job each screen's tag is just the player's name.
 - **Faster split screen.** Views nobody could see are no longer drawn, and at 5 to 8 Chisel Gauntlet's and Inside Job's split-screen shadows cost about half the work. In Inside Job's split screen at 5 to 8, each flashlight's glow around the hand casts no shadow; the beam still does.
 - **EXTENDED on the title screen,** in green down the right edge of the logo.
-- **Chinese, Simplified and Traditional:** with the game set to either, Extended's own text is in that language too: the lobby cards, The Filter's scoreboard, Duck Hunt's hunter lines and HUD, and the online refusal messages.
+- **Chinese, Simplified and Traditional, and Spanish, Spain's and Latin America's:** with the game set to any of them, Extended's own text is in that language too: the lobby cards, The Filter's scoreboard, Duck Hunt's hunter lines and HUD, and the online refusal messages.
 - **Four of the game's own bugs fixed, in every room,** also one with players without Extended. Leaving Debris Platforms while a deck is blinking no longer freezes the game, leaving any minigame as its 3-2-1 countdown ticks no longer crashes it, a Spine Breaker spider thrown into a pillar no longer stalls the round, and a double press of Host, Local or Customization in the main menu no longer crashes it.
+
+## Playing with bots
+
+[Offline Bots](https://github.com/Ghostx10742/MachineParty-Bots) by Ghostx10742 isn't in the zips, but Machine Party: Extended fully supports it. Install it from its own page, beside `machine_party_extended` in `<game>/mods/`, to fill the couch lobby's empty seats with bots, up to 8 players in all: extra players for a smaller group, or a whole match to try Extended with nobody else around. Every couch test of ours runs with its bots in the seats (Offline Bots 2.0.0). It plays on the couch only.
+
+- **Its BOTS screen works with a controller:** the first player's pad, GameCube pads included, moves on it, A presses and B closes it. While it's open the lobby waits behind it.
+- **Bots keep their seat's place** in every minigame, as players do.
+- **On the split screen,** a bot's view follows it in The Filter and Inside Job, and a bot hunter's view in Duck Hunt follows its aim and zooms when it scopes in.
+- **A controller that disconnects during a couch minigame** plays again with Offline Bots installed too: plug it back in, then press and release A.
+- Bots wear the game's own hats and glasses, not More Cosmetics'.
 
 ## The minigames
 
@@ -50,9 +60,10 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 
 ### Debris Platforms
 
-- **Six decks at 5 or 6 players, eight at 7 or 8.** They stand on one ring, and each player has a deck of their own. Debris drops over each player's deck. 1 to 4 players keep the game's four.
+- **Eight decks at 7 or 8 players.** They stand on one ring, and each player has a deck of their own. Debris drops over each player's deck. 1 to 4 players keep the game's four.
+- **Six decks at 5 or 6 players.**
 - **On the couch at 5 to 8: a fairer view from the back seats.** The decks spread out sideways in a flatter oval, with the crushers above the camera.
-- **A crusher that slams down fades,** half a second later, to 30% opacity, and still blocks debris and players.
+- **A crusher that slams down over a deck whose player is still in fades,** half a second later, to 30% opacity, and still blocks debris and players. Whether it hides a deck is judged from the camera (online, each player's own). Half a second after the last player it hides is out, it turns solid again.
 - **Rocks reach the far side at 5 to 8.** A throw at an opponent you face is made stronger, up to 1.75 times, when the game's throw would fall short. Its direction never changes, and short throws stay as they were.
 - **Debris keeps coming.** A cube left still and unheld for 30 seconds is recycled. In the game's own, resting cubes use up the supply.
 - **Scoring:** falls score as in the game. The survivor scores one more than the last to fall, not two.
@@ -79,7 +90,9 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 
 ### Firearm Factory
 
-- **The workbenches at 5 to 8 stand along the walls,** so it is clear whose is whose, with each player starting in front of their own: six benches for 5 or 6 players, eight for 7 or 8. Some props make way. 2 to 4 players keep the game's room.
+- **Eight workbenches at 7 or 8 players.** Each player has a bench of their own and starts in front of it. 2 to 4 players keep the game's room.
+- **Six workbenches at 5 or 6 players.**
+- **The workbenches stand along the walls at 5 to 8,** so it is clear whose is whose. Some props make way.
 - **Twice the parts at 5 to 8:** 52, not 26.
 - **A part can't be dropped onto another player's workbench.** A neighbour's bench no longer gets in the way of using yours.
 - **Nobody starts stuck:** a player who starts inside a desk or wall is moved out.
@@ -135,14 +148,16 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 
 ### Table Manners
 
-- **8 seats.** The game's four stay where they are; the new ones are added on each side, with chairs.
+- **Eight places at 7 or 8 players,** four a side. At 7 one place stays empty with its chair, as the game's fourth does at 3. 1 to 4 players keep the game's table.
+- **Six places at 5 or 6 players,** three a side. At 5 one place stays empty with its chair.
+- **The places are spaced evenly along the table at 5 to 8,** the game's four and their chairs moved too, with the plates across from each other as in the game, so no player's hands reach a neighbour's knees and a player who falls face down doesn't hide the next plate (a wide brim, such as the sombrero's, still covers part of it at 8).
 - **The coach can catch two in one glance** in a round that starts with 6 or more players, however many are still eating. He shoots both, back to back, in one motion: his arm swings straight from the first player to the second. At seats 5 to 8 he aims at the player in that seat, and where a player sits within his reach he draws the gun back. A round that starts with 5 or fewer keeps the game's own rule.
 - **Scoring: changed.** Everyone scores by rank: players shot before halfway lowest, in the order they were shot, then players shot after it, then the finishers, with the first to finish highest and 1 more. The game's points for halfway are gone.
 
 ### The Filter
 
 - **Eight stations at 5 to 8 players,** 45 degrees apart, every second one 2 m further out, with shorter conveyors. The room's walls and the incinerator are hidden. 2 to 4 players play the game's stations and rounds.
-- **Four rounds at 5 to 8.** Up to two players go out in a round: at 8 players 2, 2, 2, 1; at 7 players 2, 2, 1, 1; at 6 players 2, 1, 1, 1; at 5 players one a round. A tie at the bottom still saves everyone in it, so a match with ties runs a round longer. Each crush gets its own camera shot, and every screen turns to the right console.
+- **Four rounds at 5 to 8.** Up to two players go out in a round: at 8 players 2, 2, 2, 1; at 7 players 2, 2, 1, 1; at 6 players 2, 1, 1, 1; at 5 players one a round. A tie at the cut goes by that round's wrong sorts: whoever sorted more parts wrong goes out. Players tied on wrong sorts too are all saved, so the match runs a round longer, and players who scored zero go out at random, as in the game. A line under the board names the tie and each tied player's wrong sorts. Each crush gets its own camera shot, and every screen turns to the right console.
 - **A parts board at 5 to 8:** one small line across the top at each round's end ("SCORE", with "OUT" for players knocked out), since each player sees only their own station's screen.
 - **On the couch at 5 to 8:** each station has its own light, all alike. The split screen is 3 columns at 5 or 6 players, and 4 at 7 or 8. Each view slides sideways to bring the counter in from the tile's edge, and at 5 or 6 it is framed as at 8, so no neighbour stands beside your console.
 - **Scoring:** the game's own, the lower score of a pair placing lower.
@@ -172,16 +187,21 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 3. **Remove Overtime** (`<game>/mods/overtime`) if you have it: Machine Party: Extended and the mods inside it stay off while it's installed.
 4. **Remove any separate copy** of Better Couch Lobby or More Cosmetics (`mods/couch_lobby`, `mods/more_cosmetics`), and of GameCube Controller Support (`mods/gamecube_support`) if you got the `-with-GameCube` zip: it runs instead of the one inside. Remove an older `mods/mp8_support` too: it keeps the whole folder off. The game log says which.
 5. **GameCube controllers:** set the adapter to PC mode, and don't install Mayflash's own Windows driver: it crashes Steam. If the adapter shows up as extra controllers, see [Adapter setup](mods/README.md#adapter-setup).
+6. **Optional, for bots: [Offline Bots](https://github.com/Ghostx10742/MachineParty-Bots).** It isn't in the zips: install it from its own page, so its folder sits in `mods/` beside `machine_party_extended`. It fills the couch lobby's empty seats with bots, up to 8 players in all ([Playing with bots](#playing-with-bots)).
 
 To check it loaded, look for `mp8_support: [READY]` in the game log. To uninstall, delete `mods/machine_party_extended`.
 
-**Updating from 1.0:** delete `mods/machine_party_extended`, then extract the new zip as in step 2. Your outfits and settings are kept. Online, 1.0 and 1.1 players can't join each other, so update together.
+**Updating from 1.0 or 1.1:** delete `mods/machine_party_extended`, then extract the new zip as in step 2. Your outfits, saved names and settings are kept. Online, players on different versions can't join each other, so update together.
 
 ## Online play
 
-Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.1.2`); a player on another version, 1.0, 1.1.0 and 1.1.1 included, is refused, and the game says which versions differ. Players on Overtime can't join.
+Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.2`); a player on another version, 1.0 and 1.1.x included, is refused, and the game says which versions differ. Players on Overtime can't join.
 
 Players without the mod can join a Machine Party: Extended room, and Extended players a room without it, while it has 4 players or fewer. Rooms of 5 to 8 need Extended for everyone. While anyone in the room lacks Extended, every minigame plays as the game's own (apart from Extended's fixes for four of the game's own bugs), the lobby has the game's 4 seats, and a 5th player is refused. A player joining or leaving counts from the next minigame.
+
+## Known issues
+
+- **The game freezes when a controller is unplugged,** on some PCs, and stays frozen until it's closed. It happens on the game without any mods too, so it isn't Extended's: on the PC we found it on (with an 8BitDo receiver), removing Windows' registration of that controller fixed it. To try it, close the game, open the Registry Editor and go to `HKEY_CURRENT_USER\System\CurrentControlSet\Control\MediaProperties\PrivateProperties\Joystick\OEM`. Delete the key named after the controller, `VID_xxxx&PID_yyyy` (its IDs are under the controller's Hardware Ids in Device Manager; an 8BitDo receiver's start `VID_2DC8`). Right-click it and Export first if you want a copy. If the same key is under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\MediaProperties\PrivateProperties\Joystick\OEM`, delete it there too (that needs an administrator account). Then plug the controller in again: Windows makes a fresh key.
 
 ## Building from source
 

@@ -1,0 +1,1 @@
+{ "id": "cl_bots_render", "name": "CL BOTS screen render", "version": "0.0.1", "entry": "main.gd", "priority": 99 }

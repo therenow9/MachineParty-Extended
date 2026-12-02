@@ -11,6 +11,7 @@ const LOCAL_GAME_PATH := "res://scenes/local_game/script/local_game.gd"
 const ASSIGNER_PATH := "res://scripts/components/character customization/customization_assigner.gd"
 const CLOSE_UPS_NAME := "CouchLobbyCloseUps"
 const BUTTONS_NAME := "CouchLobbyButtons"
+const BOTS_SCREEN_NAME := "CouchLobbyBotsScreen"
 const SEAT_ORDER_META := &"couch_lobby_seat_order"
 # GameCube Controller Support publishes the pad that owns the menus here.
 const GCS_ID := "gamecube_support"
@@ -27,6 +28,7 @@ const OPTIONS_NAME := "CouchLobbySavedNames"
 var _loader
 var _close_ups_script: GDScript
 var _buttons_script: GDScript
+var _bots_screen_script: GDScript
 var _picker_script: GDScript
 var _layer_sync_script: GDScript
 var _name_panel_script: GDScript
@@ -58,6 +60,9 @@ func _mod_init(loader) -> void:
 	_buttons_script = loader.compile(dir.path_join("lobby_buttons.gd"))
 	if _buttons_script == null:
 		loader.note("couch_lobby: lobby_buttons.gd failed to load; the lobby's buttons take any pad's A")
+	_bots_screen_script = loader.compile(dir.path_join("bots_screen.gd"))
+	if _bots_screen_script == null:
+		loader.note("couch_lobby: bots_screen.gd failed to load; Offline Bots' BOTS screen takes no pad and leaves the lobby running")
 	_ready_back_script = loader.compile(dir.path_join("ready_back.gd"))
 	if _ready_back_script == null:
 		loader.note("couch_lobby: ready_back.gd failed to load; back from ready goes to the name screen (the game's)")
@@ -84,7 +89,7 @@ func _mod_init(loader) -> void:
 	if _picker_script:
 		loader.on_scene_script(LOCAL_GAME_PATH, _apply_to_presences)
 		loader.on_scene_script(ASSIGNER_PATH, _attach_layer_sync)
-	loader.note("couch_lobby: close-ups %s, glasses row %s, lobby buttons %s, saved names %s, back from ready %s, rejoin outfit %s" % ["on" if _close_ups_script else "off", "on" if _picker_script else "off", "host only" if _buttons_script else "off", "on" if _name_panel_script else "off", "unreadies" if _ready_back_script else "off", "kept" if _rejoin_outfit_script else "off"])
+	loader.note("couch_lobby: close-ups %s, glasses row %s, lobby buttons %s, BOTS screen %s, saved names %s, back from ready %s, rejoin outfit %s" % ["on" if _close_ups_script else "off", "on" if _picker_script else "off", "host only" if _buttons_script else "off", "held" if _bots_screen_script else "off", "on" if _name_panel_script else "off", "unreadies" if _ready_back_script else "off", "kept" if _rejoin_outfit_script else "off"])
 
 # The saved names are shared by every seat: registry(MOD_ID)["names"] holds the store.
 func _load_names(dir: String, reg: Dictionary) -> void:
@@ -112,6 +117,8 @@ func _on_controls(controls: Node) -> void:
 		_attach_close_ups.call_deferred(controls)
 	if _buttons_script:
 		_attach_buttons.call_deferred(controls)
+	if _bots_screen_script:
+		_attach_bots_screen.call_deferred(controls)
 	if _picker_script:
 		_attach_picker(controls)
 	if _name_panel_script:
@@ -150,6 +157,18 @@ func _attach_buttons(controls: Node) -> void:
 	buttons.names_script = _name_panel_script
 	buttons.registry = _loader.registry
 	lobby.add_child(buttons)
+
+func _attach_bots_screen(controls: Node) -> void:
+	var lobby := lobby_of(controls)
+	if lobby == null or lobby.get_node_or_null(BOTS_SCREEN_NAME) != null:
+		return
+	var screen: Node = _bots_screen_script.new()
+	screen.name = BOTS_SCREEN_NAME
+	screen.lobby = lobby
+	screen.names_script = _name_panel_script
+	screen.registry = _loader.registry
+	screen.menu_pad = func(): return int(_loader.registry(GCS_ID).get("menu_pad", -1))
+	lobby.add_child(screen)
 
 # The game builds its players from player_data in insertion order (update_player_manager,
 # Offline Bots' too), and the minigames seat and list them in that order, so a player who
