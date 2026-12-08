@@ -1,7 +1,7 @@
 {
   "id": "couch_lobby",
   "name": "Better Couch Lobby",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "entry": "main.gd",
   "priority": 10,
   "requires": []

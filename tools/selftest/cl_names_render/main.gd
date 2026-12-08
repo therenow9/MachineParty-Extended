@@ -250,6 +250,15 @@ func _built() -> void:
 			panel._build()
 	ok("the lists are open", range(1, controls.size()).all(func(i): return controls[i].name_entry_selector.get_node_or_null("CouchLobbyNameList") != null))
 	await _shot("built_join")
+	# Every other seat past its name: their Polaroids along the bottom, under the lists still open.
+	for i in range(2, controls.size(), 2):
+		controls[i]._on_name_confirmed(SAVED[i + 1])
+	await frames(15)
+	for i in controls.size():
+		var l = controls[i].name_entry_selector.get_node_or_null("CouchLobbyNameList")
+		if l:
+			say("INFO seat %d's list ends at y %.0f of 540; the Polaroids' strip starts at 430" % [i, l.get_global_rect().end.y])
+	await _shot("built_mixed")
 	await _leave_shots()
 	Globals.splash_screen_viewed = true
 	get_tree().change_scene_to_file(MAIN_MENU)

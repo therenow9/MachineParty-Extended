@@ -14,9 +14,16 @@ const SELECTOR_SCENE := "res://scenes/local_lobby/components/local_lobby_player_
 # letters match the names. A container resets its children's scale: the letters shrink, not the box.
 const LETTER_SIZE := 18
 const LETTER_PITCH := 11
-# The list as picked: 5 rows, the game's fade, no wrap; 23 px. The
+# The list as picked: 7 rows (No name, the pencil, 5 names), the game's fade, no wrap; 23 px. The
 # list as wide as the 7 letters, the names centred, the pencil row a filled bar with the pencil end to end.
-const ROWS := 5
+const ROWS := 7
+# close_ups.gd's STRIP_TOP, the Polaroids' strip on the game's 960x540 canvas. The owner's pick: a list
+# that would reach it starts higher instead (Extended's cards), ending this far above it for the cards' tilt.
+const STRIP_TOP := 430.0
+const STRIP_GAP := 4.0
+# The owner's pick: a faint dark panel behind the whole list, this far past it on every side (the list's units).
+const LIST_BACK := Color(0.12, 0.12, 0.12, 0.2)
+const LIST_BACK_PAD := 6.0
 const ROW_FONT := 23
 const BAR_HEIGHT := 40       # on the card's canvas
 const BAR_FILL := Color(1, 1, 1, 0.22)
@@ -55,6 +62,7 @@ var _list: VBoxContainer = null
 var _items: Array = []       # No name, the pencil, then the saved names (list_items)
 var _lit := 0
 var _first := 0              # the top visible row
+var _lift := 0.0             # how far the list starts above its place, on the card's canvas
 var _armed := false
 var _pending := -1           # the row A went down on, picked when it comes up
 var _repeat := 0.0
@@ -81,6 +89,7 @@ func _ready() -> void:
 	# the names that tests, rejoins and Offline Bots set directly are never saved.
 	entry.name_confirmed.connect(_on_name_confirmed)
 	entry.visibility_changed.connect(_on_entry_visibility)
+	entry.sort_children.connect(_on_entry_sorted)
 	if store != null:
 		store.changed.connect(_on_store_changed)
 	controls.set_meta(BACK_META, true)
@@ -182,12 +191,17 @@ func _on_name_confirmed(player_name) -> void:
 		store.remember(str(player_name))
 		_confirming = false
 
-# The game's letters take no key: a keyboard player's Enter confirms them (unless a focused button took it).
+# The game's letters take no key: a keyboard player's Enter confirms them, and on the list picks the
+# lit row (unless a focused button took it).
 func _unhandled_input(event: InputEvent) -> void:
-	if controls.is_joystick or _list != null or not (entry.visible and entry.active):
+	if controls.is_joystick or not (entry.visible and entry.active):
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		get_viewport().set_input_as_handled()
+		if _list != null:
+			if _armed:
+				_pick(_lit)
+			return
 		entry.press_speaker.play()
 		entry.accept_name()
 
@@ -299,8 +313,27 @@ func _open() -> void:
 	_list.name = LIST_NAME
 	_list.custom_minimum_size.x = _width
 	_list.add_theme_constant_override("separation", -2)
+	_list.draw.connect(_draw_back.bind(_list))
 	entry.add_child(_list)
 	_build()
+
+# A container draws itself before its children: the panel sits under the rows and the arrows.
+func _draw_back(l: Control) -> void:
+	var pad := Vector2(LIST_BACK_PAD, LIST_BACK_PAD)
+	l.draw_rect(Rect2(-pad, l.size + pad * 2), LIST_BACK)
+
+# The entry, an HBoxContainer, puts the list back in its place on every sort; sort_children comes after.
+func _on_entry_sorted() -> void:
+	if _list == null:
+		return
+	var k: float = _list.get_global_transform().get_scale().y
+	var end: float = _list.get_global_rect().end.y
+	_lift = list_lift(end, k)
+	_list.position.y -= _lift
+
+# How far up, in the list's own units, a list ending at `end` on the canvas goes to end above the strip.
+static func list_lift(end: float, scale_y: float) -> float:
+	return maxf(end - (STRIP_TOP - STRIP_GAP), 0.0) / maxf(scale_y, 0.001)
 
 # to_letters: the pencil was picked, so the panel goes on to the spinners.
 func _close(to_letters: bool) -> void:
@@ -490,13 +523,23 @@ func _row(k: int, taken: bool) -> Button:
 		b.text = _items[k]
 	b.self_modulate.a = alpha
 	b.disabled = taken
-	# A pad player's panel takes no mouse; a keyboard player's rows follow the pointer and pick on release.
+	# A pad player's panel takes no mouse; a keyboard player's rows follow the pointer, pick on release
+	# and step with the wheel. Only a moving pointer lights a row: rebuilt under a resting one, the row
+	# there would take the highlight back from the keys or the wheel.
 	if controls.is_joystick:
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	else:
-		b.mouse_entered.connect(func(): _hover(k))
+		b.gui_input.connect(_row_input.bind(k))
 		b.pressed.connect(func(): _mouse_pick(k))
 	return b
+
+func _row_input(e: InputEvent, k: int) -> void:
+	if e is InputEventMouseMotion:
+		_hover(k)
+	elif e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		get_viewport().set_input_as_handled()
+		if _armed:
+			_step(-1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 
 func _arrow(tex: Texture2D, shown: bool) -> TextureRect:
 	var t := TextureRect.new()
@@ -508,8 +551,9 @@ func _arrow(tex: Texture2D, shown: bool) -> TextureRect:
 	t.self_modulate.a = 1.0 if shown else 0.0
 	return t
 
+# A name in use can't be lit (_build moves off it), so the pointer over one leaves the highlight be.
 func _hover(k: int) -> void:
-	if _list != null and k != _lit:
+	if _list != null and k != _lit and not (k > PENCIL and in_use().has(_items[k])):
 		_lit = k
 		_build()
 		entry.hover_speaker.play()
@@ -538,6 +582,9 @@ func _drive_list(delta: float) -> void:
 		_move(dev, delta)
 	elif not _armed:
 		_armed = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	else:
+		# The keyboard seat's device is -1: the game's own up and down, W/S and the arrow keys.
+		_move(dev, delta)
 
 func _move(dev: int, delta: float) -> void:
 	_repeat = maxf(_repeat - delta, 0.0)
@@ -549,8 +596,10 @@ func _move(dev: int, delta: float) -> void:
 		elif MultiplayerInput.is_action_pressed(dev, d[0]) and _repeat <= 0.0:
 			step = d[1]
 			_repeat = entry.button_cooldown_duration
-	if step == 0:
-		return
+	if step != 0:
+		_step(step)
+
+func _step(step: int) -> void:
 	var k := next_row(_items, in_use(), _lit, step)
 	if k != _lit:
 		_lit = k

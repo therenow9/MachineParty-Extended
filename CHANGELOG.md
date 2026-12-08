@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.6 (2026-12-07)
+
+Extended 1.2.6 comes with Better Couch Lobby 1.2.6, More Cosmetics 1.1.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (both unchanged).
+
+- **The version is `mp-extended-1.2.6`.** Players on 1.2.5 and 1.2.6 can't join each other; players without Extended still can, at 4 or fewer.
+
+**In the lobby** (Better Couch Lobby 1.2.6):
+
+- **A keyboard player can scroll the saved names.** The arrow keys or W/S move down and up the list and scroll it, Enter picks the highlighted name, and the mouse wheel scrolls; pointing and clicking still work. Before, a keyboard player could reach only the names shown when the list opened.
+- **The list shows seven rows at a time** (NO NAME, the pencil and five names; it was five rows in all), on a faint dark panel so it reads over the room. Where it would reach the Polaroids along the bottom, as on Extended's 8-seat lobby, it starts higher instead.
+
 ## 1.2.5 (2026-12-07)
 
 Extended 1.2.5 comes with Better Couch Lobby 1.2.5, More Cosmetics 1.1.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (both unchanged).

@@ -1103,15 +1103,19 @@ func _name_list(lobby) -> void:
 	var N: String = P.NO_NAME
 	ok("next_row skips names in use and stops at the ends", P.next_row([N, "", "A", "B", "C"], ["B"], 2, 1) == 4 and P.next_row([N, "", "A", "B"], ["B"], 2, 1) == 2 and P.next_row([N, "", "A"], ["A"], 2, -1) == 1 and P.next_row([N, "", "A"], [], 1, -1) == 0 and P.next_row([N, "", "A"], [], 0, -1) == 0)
 	ok("next_row never skips No name or the pencil, a seat's half-typed blank name aside", P.next_row([N, "", "A"], ["", N], 2, -1) == 1 and P.next_row([N, "", "A"], ["", N], 1, -1) == 0)
-	ok("first_row opens centred on the highlight", P.first_row(12, 0) == 0 and P.first_row(12, 7) == 5 and P.first_row(12, 11) == 7 and P.first_row(3, 2) == 0)
+	ok("first_row opens centred on the highlight", P.first_row(12, 0, 5) == 0 and P.first_row(12, 7, 5) == 5 and P.first_row(12, 11, 5) == 7 and P.first_row(3, 2, 5) == 0 and P.first_row(14, 7) == 4)
 	ok("list_items: No name, the pencil, then the names in use after the rest, each in saved order", P.list_items(["A", "B", "C", "D"], ["C", "A"]) == [N, "", "B", "D", "A", "C"] and P.list_items(["A"], []) == [N, "", "A"], P.list_items(["A", "B", "C", "D"], ["C", "A"]))
 	ok("No name is never a saveable name", not _loader.compile(_mod_dir("couch_lobby").path_join("name_tags.gd")).is_saveable(N))
 	ok("No name reads NO NAME, ANÓNIMO in both Spanishes", P.no_name_text("en") == "NO NAME" and P.no_name_text("ES") == "ANÓNIMO" and P.no_name_text("es_ES") == "ANÓNIMO" and P.no_name_text("zh_CN") == "NO NAME")
-	ok("kept_in_view scrolls only at the edges", P.kept_in_view(0, 3, 12) == 0 and P.kept_in_view(0, 4, 12) == 0 and P.kept_in_view(0, 5, 12) == 1 and P.kept_in_view(5, 4, 12) == 4 and P.kept_in_view(9, 11, 12) == 7)
+	ok("kept_in_view scrolls only at the edges", P.kept_in_view(0, 3, 12, 5) == 0 and P.kept_in_view(0, 4, 12, 5) == 0 and P.kept_in_view(0, 5, 12, 5) == 1 and P.kept_in_view(5, 4, 12, 5) == 4 and P.kept_in_view(9, 11, 12, 5) == 7)
+	ok("the list shows 7 rows: No name, the pencil and 5 names", P.ROWS == 7, P.ROWS)
+	ok("list_lift: nothing for a list ending above the strip, the overlap in the list's units for one below", P.list_lift(400, 1) == 0.0 and P.list_lift(436, 1) == 10.0 and P.list_lift(436, 0.5) == 20.0)
+	ok("its strip is close_ups.gd's", P.STRIP_TOP == load(_mod_dir("couch_lobby").path_join("close_ups.gd")).STRIP_TOP)
 	var kept_names: Array = store.names.duplicate()
 	var kept_persist: bool = store.persist
 	store.persist = false
-	store.names = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
+	# More names than the rows, so the list scrolls.
+	store.names = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ", "KKK", "LLL"]
 	var controls: Array = lobby.local_lobby_player_controls
 	var made: bool = MultiplayerInput.core_actions.has(&"right")
 	if not made:
@@ -1131,7 +1135,14 @@ func _name_list(lobby) -> void:
 	ok("a join with names saved opens the list", list.call(c) != null)
 	ok("while it shows the seat stays active, the letters and accept button hidden, the pad off the letters", e.active and not e.character_selectors.any(func(s2): return s2.visible) and not c.name_accept_button.visible and not e.is_joystick)
 	ok("a join starts on the pencil, No name shown above it", panel._lit == P.PENCIL and panel._first == 0, [panel._lit, panel._first])
-	ok("the list shows 5 rows and its arrows", list.call(c) != null and list.call(c).get_child_count() == 7, list.call(c).get_child_count() if list.call(c) else -1)
+	ok("the list shows %d rows and its arrows" % P.ROWS, list.call(c) != null and list.call(c).get_child_count() == P.ROWS + 2, list.call(c).get_child_count() if list.call(c) else -1)
+	if list.call(c) != null:
+		var end: float = list.call(c).get_global_rect().end.y
+		var limit: float = P.STRIP_TOP - P.STRIP_GAP
+		say("INFO the list ends at y %.1f, lifted %.1f on its card" % [end, panel._lift])
+		ok("the list ends above the Polaroids' strip, lifted only as far as that takes", end <= limit + 0.5 and (panel._lift == 0.0 or absf(end - limit) < 0.5), [end, panel._lift])
+		var backs: Array = list.call(c).draw.get_connections().filter(func(d): return d.callable.get_method() == &"_draw_back")
+		ok("the list draws its panel behind it: dark grey at 20%, 6 past it", backs.size() == 1 and P.LIST_BACK.is_equal_approx(Color(0.12, 0.12, 0.12, 0.2)) and P.LIST_BACK_PAD == 6.0, [backs.size(), P.LIST_BACK])
 	var shown_rows: Array = list.call(c).get_children().filter(func(r): return r is Button) if list.call(c) else []
 	var nn: Button = shown_rows[0] if not shown_rows.is_empty() else null
 	ok("No name is the top row, a bold word, dimmed until lit", nn != null and nn.text == P.no_name_text(TranslationServer.get_locale()) and nn.get_theme_font("font") is FontVariation and (nn.get_theme_font("font") as FontVariation).variation_embolden > 0.0 and nn.self_modulate.a < 1.0, [nn.text if nn else null])
@@ -1216,6 +1227,7 @@ func _name_list(lobby) -> void:
 		aaa[0].pressed.emit()
 		await frames(2)
 	ok("a keyboard player's click picks the name", kc.active and kc.player_name == "AAA", kc.player_name)
+	await _keyboard_list(P, kc, list)
 	lobby.leave(1)
 	lobby.leave(0)
 	await frames(2)
@@ -1240,6 +1252,77 @@ func _name_list(lobby) -> void:
 	MultiplayerInput._delete_actions_for_device(dev4)
 	store.names = kept_names
 	store.persist = kept_persist
+
+# A keyboard player on the list: the game's up and down keys and the wheel step it and scroll it, only a
+# moving pointer lights a row, and Enter picks. Seat 0 holds CCC, so the keyboard's last free row is 12.
+func _keyboard_list(P: GDScript, kc, list: Callable) -> void:
+	var kp = kc.get_node("CouchLobbyNamePanel")
+	kc.show_name_entry()
+	await frames(3)
+	ok("back to the list, on the keyboard player's own name", list.call(kc) != null and kp._items[kp._lit] == "AAA", [kp._lit, kp._items])
+	if list.call(kc) == null:
+		return
+	var from: int = kp._lit
+	await _key_tap(KEY_DOWN)
+	ok("the keyboard's Down steps the list", kp._lit == from + 1, kp._lit)
+	await _key_tap(KEY_S)
+	ok("and its S", kp._lit == from + 2, kp._lit)
+	for i in P.ROWS:
+		await _key_tap(KEY_DOWN)
+	ok("Down past the bottom row scrolls the list, the lit row in view", kp._lit == from + 2 + P.ROWS and kp._first > 0 and kp._lit < kp._first + P.ROWS, [kp._lit, kp._first])
+	await _key_tap(KEY_UP)
+	ok("and Up steps back", kp._lit == from + 1 + P.ROWS, kp._lit)
+	var lit_row := func() -> Button:
+		var rows: Array = list.call(kc).get_children().filter(func(r): return r is Button)
+		return rows[kp._lit - kp._first]
+	var at: Vector2 = lit_row.call().get_global_rect().get_center()
+	var on: int = kp._lit
+	_mouse(at)
+	await frames(2)
+	ok("a pointer moving on the lit row keeps it", kp._lit == on, kp._lit)
+	_mouse(at, MOUSE_BUTTON_WHEEL_UP)
+	await frames(2)
+	ok("the wheel steps the list", kp._lit == on - 1, kp._lit)
+	await _key_tap(KEY_UP)
+	ok("a row rebuilt under a resting pointer leaves the highlight where the keys put it (headless: no real cursor; the owner's check)", kp._lit == on - 2, kp._lit)
+	_mouse(at + Vector2(1, 0))
+	await frames(2)
+	ok("a moving pointer lights the row under it", kp._lit == on, kp._lit)
+	# Names in use sort last, so only a short list shows one; the hover is called as a dimmed row's motion calls it.
+	var lit_node: Node = lit_row.call()
+	kp._hover(kp._items.find("CCC"))
+	await frames(1)
+	ok("the pointer over a name in use leaves the highlight and the list as they were", kp._lit == on and is_instance_valid(lit_node) and lit_node.get_parent() == list.call(kc), [kp._lit, kp._first, kp._items.size(), kp.in_use()])
+	var want: String = kp._items[kp._lit]
+	await _key_tap(KEY_ENTER, false)
+	ok("the keyboard's Enter picks the lit name", kc.active and kc.player_name == want and list.call(kc) == null, [kc.player_name, want])
+
+func _key_tap(key: Key, physical := true) -> void:
+	var k := InputEventKey.new()
+	if physical:
+		k.physical_keycode = key
+	else:
+		k.keycode = key
+	for down in [true, false]:
+		k = k.duplicate()
+		k.pressed = down
+		Input.parse_input_event(k)
+		Input.flush_buffered_events()
+		await frames(1 if down else 3)
+
+# A motion to `at` (the canvas), or with a wheel button, a wheel step there; through the GUI's own picking.
+func _mouse(at: Vector2, wheel := MOUSE_BUTTON_NONE) -> void:
+	var e: InputEventMouse
+	if wheel == MOUSE_BUTTON_NONE:
+		e = InputEventMouseMotion.new()
+		e.relative = Vector2(1, 0)
+	else:
+		e = InputEventMouseButton.new()
+		e.button_index = wheel
+		e.pressed = true
+	e.position = at
+	e.global_position = at
+	get_viewport().push_input(e, true)
 
 # As wide as the letters' row, names centred, the pencil a filled bar across it,
 # the pencil itself 1:1 on screen at a whole scale of its art, as long as the bar's room allows.
