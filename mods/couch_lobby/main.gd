@@ -24,6 +24,11 @@ const NAMES_PATH := "user://couch_lobby.json"
 # The saved names' page sits under the main menu's Options, the only settings menu a mod can reach.
 const MAIN_MENU_PATH := "res://scenes/main_menu/scripts/main_menu.gd"
 const OPTIONS_NAME := "CouchLobbySavedNames"
+# Online outfits go peer to peer through this node, so its path is the same on every peer, hosted or not.
+const OUTFIT_NAME := "CouchLobbyOutfit"
+# Both online lobbies (the Steam room and the debug lobby) have this handler; the picker hangs off it.
+const LOBBY_HANDLER_PATH := "res://modules/multiplayer_lobby/components/lobby_handler/lobby_handler.gd"
+const ONLINE_LOBBY_NAME := "CouchLobbyOnlinePicker"
 
 var _loader
 var _close_ups_script: GDScript
@@ -35,11 +40,14 @@ var _name_panel_script: GDScript
 var _options_script: GDScript
 var _ready_back_script: GDScript
 var _rejoin_outfit_script: GDScript
+var _online_outfit_script: GDScript
+var _online_lobby_script: GDScript
 var _names
 var _pencil: Texture2D
 var _icon_path: String
 var _glasses_by_device: Dictionary
 var _extra_noted := false
+var _no_picker_noted := false
 
 func _mod_init(loader) -> void:
 	_loader = loader
@@ -69,6 +77,12 @@ func _mod_init(loader) -> void:
 	_rejoin_outfit_script = loader.compile(dir.path_join("rejoin_outfit.gd"))
 	if _rejoin_outfit_script == null:
 		loader.note("couch_lobby: rejoin_outfit.gd failed to load; a pad joining again starts on the game's outfit")
+	_online_outfit_script = loader.compile(dir.path_join("online_outfit.gd"))
+	if _online_outfit_script == null:
+		loader.note("couch_lobby: online_outfit.gd failed to load; an outfit picked in the online lobby reaches no one")
+	_online_lobby_script = loader.compile(dir.path_join("online_lobby.gd")) if _online_outfit_script else null
+	if _online_outfit_script and _online_lobby_script == null:
+		loader.note("couch_lobby: online_lobby.gd failed to load; no outfit picker in the online lobby")
 	_load_names(dir, reg)
 	var mods_dir := dir.get_base_dir().get_base_dir() if hosted else dir.get_base_dir()
 	var retired := installed_folder(mods_dir, RETIRED_ID)
@@ -89,7 +103,18 @@ func _mod_init(loader) -> void:
 	if _picker_script:
 		loader.on_scene_script(LOCAL_GAME_PATH, _apply_to_presences)
 		loader.on_scene_script(ASSIGNER_PATH, _attach_layer_sync)
-	loader.note("couch_lobby: close-ups %s, glasses row %s, lobby buttons %s, BOTS screen %s, saved names %s, back from ready %s, rejoin outfit %s" % ["on" if _close_ups_script else "off", "on" if _picker_script else "off", "host only" if _buttons_script else "off", "held" if _bots_screen_script else "off", "on" if _name_panel_script else "off", "unreadies" if _ready_back_script else "off", "kept" if _rejoin_outfit_script else "off"])
+	if _online_lobby_script:
+		loader.on_scene_script(LOBBY_HANDLER_PATH, _attach_online_lobby)
+	loader.note("couch_lobby: close-ups %s, glasses row %s, lobby buttons %s, BOTS screen %s, saved names %s, back from ready %s, rejoin outfit %s, online outfits %s, online picker %s" % ["on" if _close_ups_script else "off", "on" if _picker_script else "off", "host only" if _buttons_script else "off", "held" if _bots_screen_script else "off", "on" if _name_panel_script else "off", "unreadies" if _ready_back_script else "off", "kept" if _rejoin_outfit_script else "off", "shared" if _online_outfit_script else "off", "on" if _online_lobby_script else "off"])
+
+func _mod_ready(loader) -> void:
+	if _online_outfit_script == null or get_tree().root.get_node_or_null(OUTFIT_NAME) != null:
+		return
+	var outfit: Node = _online_outfit_script.new()
+	outfit.name = OUTFIT_NAME
+	outfit.note = loader.note
+	loader.registry(MOD_ID)["outfit"] = outfit
+	get_tree().root.add_child.call_deferred(outfit)
 
 # The saved names are shared by every seat: registry(MOD_ID)["names"] holds the store.
 func _load_names(dir: String, reg: Dictionary) -> void:
@@ -227,6 +252,52 @@ func _attach_rejoin_outfit(controls: Node) -> void:
 	var outfit: Node = _rejoin_outfit_script.new()
 	outfit.name = "CouchLobbyRejoinOutfit"
 	controls.add_child.call_deferred(outfit)
+
+func _attach_online_lobby(handler: Node) -> void:
+	var outfit = get_tree().root.get_node_or_null(OUTFIT_NAME)
+	if outfit == null or handler.get_node_or_null(ONLINE_LOBBY_NAME) != null:
+		return
+	var lobby: Node = _online_lobby_script.new()
+	lobby.name = ONLINE_LOBBY_NAME
+	lobby.outfit = outfit
+	lobby.note = _loader.note
+	lobby.icon_path = _icon_path
+	var lists := online_lists(_online_lobby_script, _picker_script, _loader.registry(COSMETICS_ID))
+	if not lists["game"]:
+		if not _no_picker_noted:
+			_no_picker_noted = true
+			_loader.note("couch_lobby: the game's lobby panel has no hats or suit colours; no online outfit picker")
+		lobby.free()
+		return
+	lobby.hats = lists["hats"]
+	lobby.glasses = lists["glasses"]
+	lobby.suits = lists["suits"]
+	lobby.no_glasses_hats = lists["no_glasses_hats"]
+	if not lists["ok"] and not _extra_noted:
+		_extra_noted = true
+		_loader.note("couch_lobby: ignored malformed entries in %s's lists" % COSMETICS_ID)
+	handler.add_child.call_deferred(lobby)
+
+# The game's outfit lists (online_lobby.gd's game_lists and glasses) plus More Cosmetics': its glasses and the hats
+# that block them from its registry, its hats and suit colours from its catalog (the registry's api holds it).
+# "game" is false when the game's own lists are gone.
+static func online_lists(online: GDScript, picker: GDScript, extra: Dictionary) -> Dictionary:
+	var api = extra.get("api")
+	var cat = api.get("catalog") if api is Object else null
+	var consts: Dictionary = cat.get_script().get_script_constant_map() if cat is Object and cat.get_script() != null else {}
+	var colors = consts.get("COLORS")
+	var game: Array = online.game_lists()
+	var parts := {"hats": [game[0], consts.get("HATS")], "glasses": [online.GLASSES, extra.get("glasses")],
+		"suits": [game[1], colors.keys() if colors is Dictionary else null], "no_glasses_hats": [online.NO_GLASSES_HATS, extra.get("no_glasses_hats")]}
+	var out := {"ok": true, "game": not (game[0] as Array).is_empty() and not (game[1] as Array).is_empty()}
+	for key in parts:
+		if picker == null:
+			out[key] = (parts[key][0] as Array).duplicate()
+			continue
+		var m: Dictionary = picker.merged(parts[key][0], parts[key][1])
+		out[key] = m["list"]
+		out["ok"] = out["ok"] and m["ok"]
+	return out
 
 func _attach_options(menu: Node) -> void:
 	if menu.get_node_or_null(OPTIONS_NAME) != null:

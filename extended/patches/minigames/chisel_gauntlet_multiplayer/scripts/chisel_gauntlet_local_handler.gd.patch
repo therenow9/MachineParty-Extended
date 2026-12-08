@@ -29,7 +29,7 @@ diff --git a/minigames/chisel_gauntlet_multiplayer/scripts/chisel_gauntlet_local
  
  	if keyboard_player:
  
-@@ -84,58 +103,134 @@ func hide_player_tag(player: ChiselGauntletPlayer):
+@@ -84,58 +103,152 @@ func hide_player_tag(player: ChiselGauntletPlayer):
  		overlay_templates[player].fade_out_name_label(0.5)
  
  func center_mouse():
@@ -119,6 +119,9 @@ diff --git a/minigames/chisel_gauntlet_multiplayer/scripts/chisel_gauntlet_local
 +
 +
 +var _mp8_players: Array[ChiselGauntletPlayer] = []
++# The 5-8 tag: a share of the game's font size, and its inset from the tile's left edge on the 960x540 canvas.
++const MP8_TAG_SCALE := 0.66
++const MP8_TAG_LEFT := 12
 +
 +# One normalized layout drives textures, HUD, viewport sizes and pointer mapping.
 +static func mp8_layout(count: int) -> Array[Rect2]:
@@ -186,6 +189,21 @@ diff --git a/minigames/chisel_gauntlet_multiplayer/scripts/chisel_gauntlet_local
 +	var overlay = overlay_templates[player]
 +	overlay.position = rect.position
 +	overlay.size = rect.size
++	if _mp8_players.size() > 4:
++		_mp8_small_tag(overlay)
++
++# [MP8] At 5-8 a tile is a third or a quarter of the screen wide, and the game's tag (bottom left, its
++# full size) covers the player's cube: top left instead, two thirds the size, nearer the tile's edge.
++func _mp8_small_tag(overlay) -> void:
++	var tag: Label = overlay.name_label
++	if not tag.has_meta("mp8_game_size"):
++		tag.set_meta("mp8_game_size", tag.get_theme_font_size("font_size"))
++	tag.add_theme_font_size_override("font_size", roundi(MP8_TAG_SCALE * int(tag.get_meta("mp8_game_size"))))
++	tag.vertical_alignment = VERTICAL_ALIGNMENT_TOP
++	tag.offset_left = 0.0
++	var box := overlay.get_node_or_null("MarginContainer") as MarginContainer
++	if box:
++		box.add_theme_constant_override("margin_left", MP8_TAG_LEFT)
 +
 +func _mp8_clear_views() -> void:
 +	if is_instance_valid(keyboard_player):

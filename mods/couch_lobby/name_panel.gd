@@ -2,8 +2,8 @@ extends Node
 
 # Child of a LocalLobbyPlayerControls panel. Gives its name screen NAME_LETTERS
 # spinners, saves each name confirmed there, and opens it on a list of the saved
-# names: the pencil (the letters), then the names. A plain Node: the panel's own
-# show and hide loops over its children never reach it.
+# names: No name (the game's P<n>), the pencil (the letters), then the names. A plain Node: the
+# panel's own show and hide loops over its children never reach it.
 
 const NAME_LETTERS := 7
 const SELECTOR_SCENE := "res://scenes/local_lobby/components/local_lobby_player_name_character_selector.tscn"
@@ -33,6 +33,11 @@ const FONT := "res://fonts/Terminal F4.ttf"
 const ARROW_UP := "res://textures/ui/arrow_up_32_shadow.png"
 const ARROW_DOWN := "res://textures/ui/arrow_down_32_shadow.png"
 const LIST_NAME := "CouchLobbyNameList"
+# The list's first two items. "-" is never a saved name (A-Z only) nor a confirmed one (the game skips it).
+const NO_NAME := "-"
+const PENCIL := 1
+# The owner's pick: No name above the pencil, a word, bold; the list still opens on the pencil.
+const NO_NAME_EMBOLDEN := 0.9
 # Set on the controls while this panel owns back on the name screen; GameCube Controller Support's
 # drop-out stands aside for it. Its registry key gives a GameCube pad's B under its layout.
 const BACK_META := &"couch_lobby_name_back"
@@ -47,7 +52,7 @@ var entry: Control
 var _extended := false
 var _lit_letter = null
 var _list: VBoxContainer = null
-var _items: Array = []       # "" is the pencil, then the saved names (list_items)
+var _items: Array = []       # No name, the pencil, then the saved names (list_items)
 var _lit := 0
 var _first := 0              # the top visible row
 var _armed := false
@@ -280,7 +285,7 @@ func _open() -> void:
 	# A join shows P<n> in the letters, a return with B the name already confirmed.
 	var shown: String = shown_name(entry)
 	_items = list_items(store.names, in_use())
-	_lit = maxi(_items.find(shown), 0) if shown in store.names else 0
+	_lit = _items.find(shown) if shown in store.names else PENCIL
 	_first = first_row(_items.size(), _lit)
 	_armed = false
 	_back_armed = false
@@ -387,7 +392,7 @@ func in_use() -> Array:
 static func next_row(items: Array, used: Array, from: int, step: int) -> int:
 	var k := from + step
 	while k >= 0 and k < items.size():
-		if k == 0 or not used.has(items[k]):
+		if k <= PENCIL or not used.has(items[k]):
 			return k
 		k += step
 	return from
@@ -412,16 +417,17 @@ func _on_store_changed() -> void:
 		return
 	_reorder()
 
-# The pencil, the names nobody else is using, then the ones they are, each most recent first.
+# No name, the pencil, the names nobody else is using, then the ones they are, each most recent first.
 static func list_items(names: Array, used: Array) -> Array:
-	return [""] + names.filter(func(n): return not used.has(n)) + names.filter(func(n): return used.has(n))
+	return [NO_NAME, ""] + names.filter(func(n): return not used.has(n)) + names.filter(func(n): return used.has(n))
 
 # The rows in list_items' order again, the highlight and a held A staying on their names.
 func _reorder() -> void:
 	var was: String = _items[_lit]
 	var held: String = _items[_pending] if _pending >= 0 else ""
 	_items = list_items(store.names, in_use())
-	_lit = maxi(_items.find(was), 0)
+	var at := _items.find(was)
+	_lit = at if at >= 0 else PENCIL
 	_pending = _items.find(held) if _pending >= 0 else -1
 	_build()
 
@@ -430,7 +436,7 @@ func _build() -> void:
 		_list.remove_child(ch)
 		ch.queue_free()
 	var used := in_use()
-	if _lit > 0 and used.has(_items[_lit]):
+	if _lit > PENCIL and used.has(_items[_lit]):
 		_lit = next_row(_items, used, _lit, -1)
 	var rows := mini(ROWS, _items.size())
 	_first = kept_in_view(_first, _lit, _items.size())
@@ -440,7 +446,7 @@ func _build() -> void:
 	var start := _first
 	_list.add_child(_arrow(load(ARROW_UP), start > 0))
 	for k in range(start, start + rows):
-		_list.add_child(_row(k, used.has(_items[k]) and k > 0))
+		_list.add_child(_row(k, used.has(_items[k]) and k > PENCIL))
 	_list.add_child(_arrow(load(ARROW_DOWN), start + rows < _items.size()))
 
 func _row(k: int, taken: bool) -> Button:
@@ -456,7 +462,7 @@ func _row(k: int, taken: bool) -> Button:
 	b.add_theme_constant_override("shadow_offset_x", 1)
 	b.add_theme_constant_override("shadow_offset_y", 1)
 	var alpha := IN_USE if taken else (LIT if k == _lit else UNLIT)
-	if k == 0:
+	if k == PENCIL:
 		# A flat Button draws no stylebox: the bar is the button's own.
 		b.flat = false
 		b.custom_minimum_size = Vector2(_width, BAR_HEIGHT)
@@ -474,6 +480,12 @@ func _row(k: int, taken: bool) -> Button:
 			c.add_child(t)
 			b.add_child(c)
 			c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	elif k == 0:
+		var bold := FontVariation.new()
+		bold.base_font = load(FONT)
+		bold.variation_embolden = NO_NAME_EMBOLDEN
+		b.add_theme_font_override("font", bold)
+		b.text = no_name_text(TranslationServer.get_locale())
 	else:
 		b.text = _items[k]
 	b.self_modulate.a = alpha
@@ -546,9 +558,20 @@ func _move(dev: int, delta: float) -> void:
 		_build()
 		entry.hover_speaker.play()
 
+# The game's own letters are A-Z, so Chinese keeps the English.
+static func no_name_text(locale: String) -> String:
+	return "ANÓNIMO" if locale.to_upper().replace("-", "_") in ["ES", "ES_ES"] else "NO NAME"
+
 func _pick(k: int) -> void:
-	# The pencil starts a new name: blank letters, not the name the seat had.
+	# No name: blank letters and the seat's P<n>, as the game's blank confirm on Extended (vanilla's entry
+	# never learns its seat and says P-1). The store never saves it: a digit.
 	if k == 0:
+		_close(false)
+		entry.set_player_name("")
+		entry.name_confirmed.emit("P%d" % (controls.assigned_player_id + 1))
+		return
+	# The pencil starts a new name: blank letters, not the name the seat had.
+	if k == PENCIL:
 		entry.press_speaker.play()
 		entry.set_player_name("")
 		_first_letter()

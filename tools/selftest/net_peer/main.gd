@@ -36,6 +36,8 @@ var _rec: AudioEffectRecord
 var _finishing := false
 # When this load's host-side probe runs (ms), 0 once done.
 var _probe_at := 0
+var _last_outfits := ""
+var _match_outfits := false
 # Long enough for the host's initialize and every client's sequence to land, even with 8 peers.
 const PROBE_MS := 8000
 
@@ -182,7 +184,10 @@ func _run() -> void:
 	GameManager.game_focused = true
 	get_tree().create_timer(float(cfg.get("limit", "300"))).timeout.connect(func(): finish("TIMEOUT"))
 	NetworkManager.join_allowed.connect(func(reconnect, in_progress, debug_only):
-		say("JOINED%s reconnect=%s in_progress=%s" % [" SPECTATOR" if debug_only else "", reconnect, in_progress]))
+		say("JOINED%s reconnect=%s in_progress=%s" % [" SPECTATOR" if debug_only else "", reconnect, in_progress])
+		say("ME %d" % multiplayer.get_unique_id())
+		if cfg.has("restyle"):
+			_restyle())
 	# A vanilla peer has 4 reasons and an Extended host can send a 5th (MP8RoomFull), so a value past this
 	# peer's list prints as reason_<n>.
 	NetworkManager.join_refused.connect(func(_id, reason):
@@ -214,11 +219,15 @@ func _run() -> void:
 	if cfg.get("role") == "host":
 		lobby._on_host_button_pressed()
 		say("HOSTING")
+		say("ME %d" % multiplayer.get_unique_id())
 		var seats := int(cfg.get("seats", "2"))
 		while _seated(lobby) < seats:
 			await get_tree().create_timer(0.5).timeout
 			if not is_instance_valid(lobby):
 				return
+		# Counted from the last join, so every peer joined on the host's first outfit.
+		if cfg.has("restyle"):
+			_restyle()
 		await get_tree().create_timer(2.0 + float(cfg.get("hold", "0"))).timeout
 		if _seated(lobby) < 2:
 			finish("alone")
@@ -232,6 +241,37 @@ func _run() -> void:
 	while not _ended:
 		await get_tree().create_timer(0.5).timeout
 		_watch()
+
+func _restyle() -> void:
+	var spec := String(cfg["restyle"]).split("@")
+	await get_tree().create_timer(float(spec[1]) if spec.size() > 1 else 1.0).timeout
+	var api = _loader.registry("couch_lobby").get("outfit")
+	var done: bool = api != null and api.set_outfit(Array(spec[0].split(",")), true)
+	say("RESTYLE %s ok=%s" % [spec[0], done])
+
+static func outfit_of(data) -> String:
+	var c = data.get("customization") if data is Dictionary else null
+	return ",".join(PackedStringArray(c)) if c is Array else "?"
+
+# Each seat's player and outfit, as the lobby's data has it and as its slot shows the hat.
+func _lobby_outfits(scene: Node) -> void:
+	var b = NetworkManager.active_backend
+	var h = scene.get("lobby_handler")
+	if b == null or h == null:
+		return
+	var parts := PackedStringArray()
+	var slot := 0
+	for id in scene.player_order_by_seat.values():
+		if id < 0:
+			slot += 1
+			continue
+		var hat: String = String(h.customization_assigners[slot].get_assigned_hat()) if slot < h.customization_assigners.size() else "-"
+		parts.append("%d:%s[%s]" % [id, outfit_of(b.connected_players.get(id)), hat])
+		slot += 1
+	var line := " ".join(parts)
+	if line != _last_outfits:
+		_last_outfits = line
+		say("OUTFITS lobby %s" % line)
 
 func _seated(lobby) -> int:
 	return lobby.player_order_by_seat.values().filter(func(v): return v > 0).size()
@@ -263,6 +303,8 @@ func _watch() -> void:
 		_ended = true
 		finish("session over")
 		return
+	if "player_order_by_seat" in scene:
+		_lobby_outfits(scene)
 	var sm = scene.get("state_machine")
 	if sm != null and sm.get("current_state") != null:
 		var im = scene.get("intermission_manager")
@@ -293,6 +335,11 @@ func _watch() -> void:
 			_last_load = key
 			_load_ms = Time.get_ticks_msec()
 			say("LOAD %s" % key)
+			if not _match_outfits:
+				_match_outfits = true
+				var ids: Array = PlayerManager.player_presences.keys()
+				ids.sort()
+				say("OUTFITS match %s" % " ".join(PackedStringArray(ids.map(func(i): return "%d:%s" % [i, ",".join(PackedStringArray(PlayerManager.player_presences[i].customization))]))))
 			# What Extended's call sites choose by: a wrong answer silently sends the other path's calls.
 			if NetworkManager.has_method("mp8_room_extended"):
 				say("ROOM extended=%s peers=%d" % [NetworkManager.call("mp8_room_extended"), multiplayer.get_peers().size()])

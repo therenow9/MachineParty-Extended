@@ -1,16 +1,20 @@
 extends Node
 
 # Child of the main menu (main_menu.gd's node). Adds "Saved names" under Options' Language and a
-# page that lists the saved names, where Y and Y again (a pad), Delete and Delete again (keys), or
-# the row's mark clicked twice delete one (Y, not X: the menu reads X as Back).
-# A page left open when the menu leaves the tree goes with it, the Back button's connections too.
+# page that lists the saved names, where Y (a pad), Delete (keys) or the row's mark asks, in a box
+# over the list, whether to delete one (Y, not X: the menu reads X as Back). The box opens on No;
+# Back answers No. A page left open when the menu leaves the tree goes with it, Back's connections too.
 
-const RED := Color(1.0, 0.36, 0.3)
 const ROW_NAME := "CouchLobbySavedNamesButton"
 const PAGE_NAME := "CouchLobbySavedNamesPage"
 # In the page's units: the gap kept above the menu's Back, and between the delete marks and the scrollbar.
 const GAP_ABOVE_BACK := 16.0
 const BAR_GAP := 6.0
+# The owner's pick: a dark box with a white border over the dimmed list, Yes and No side by side.
+const BOX_FILL := Color(0.02, 0.03, 0.03, 1.0)
+const BOX_EDGE := Color(1, 1, 1, 0.85)
+const BOX_DIM := 0.35
+const BOX_BUTTONS_APART := 40
 
 var store
 var menu: Control
@@ -22,7 +26,11 @@ var _parked: Array = []      # the game's own connections on its Back button whi
 var _back_neighbours: Array = []   # and its own up and down neighbours
 var _hidden: Array = []
 var _column := 0.0           # Options' rows' width, before they hide
-var _armed := ""
+var _scroll: ScrollContainer = null
+var _asking := ""            # the name the box asks about, "" with no box
+var _box: PanelContainer = null
+var _return_focus: Control = null
+var _rows_parked: Array = []   # [row, mouse_filter, focus_mode] while the box is up
 
 func _ready() -> void:
 	menu = get_parent()
@@ -109,10 +117,16 @@ func _open() -> void:
 func _close() -> void:
 	if _page == null:
 		return
+	# The menu presses Back for every pad's back button: with the box up, that answers No.
+	if _asking != "":
+		_dismiss(true)
+		return
 	_page.get_parent().remove_child(_page)
 	_page.queue_free()
 	_page = null
-	_armed = ""
+	_scroll = null
+	_box = null
+	_rows_parked = []
 	if is_instance_valid(_back):
 		_back.pressed.disconnect(_close)
 		for c in _parked:
@@ -144,6 +158,7 @@ func _build(focus_name: String) -> void:
 	title.focus_mode = Control.FOCUS_NONE
 	_page.add_child(title)
 	var scroll := ScrollContainer.new()
+	_scroll = scroll
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var languages = menu.get("language_select_handler")
@@ -162,11 +177,10 @@ func _build(focus_name: String) -> void:
 		var b := copy_button(_language, "  " + n)
 		b.name = "Name_" + n
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.focus_exited.connect(func(): _disarm(n))
 		var mark := copy_button(_language, "x")
 		mark.name = "Delete_" + n
 		mark.focus_mode = Control.FOCUS_NONE
-		mark.pressed.connect(func(): _delete_step(n, false))
+		mark.pressed.connect(func(): _ask(n))
 		var gap := Control.new()
 		gap.custom_minimum_size = Vector2(BAR_GAP, 0)
 		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -228,7 +242,7 @@ func _link(chain: Array[Button]) -> void:
 	_back.focus_neighbor_bottom = _back.get_path_to(chain[0])
 
 func _input(event: InputEvent) -> void:
-	if _page == null:
+	if _page == null or _asking != "":
 		return
 	var y: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y
 	var key: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_DELETE
@@ -237,35 +251,116 @@ func _input(event: InputEvent) -> void:
 	var f := get_viewport().gui_get_focus_owner()
 	if f is Button and String(f.name).begins_with("Name_") and _page.is_ancestor_of(f):
 		get_viewport().set_input_as_handled()
-		_delete_step(String(f.name).trim_prefix("Name_"), true)
+		_ask(String(f.name).trim_prefix("Name_"))
 
-# The first step marks the row red; the same row's second step deletes it.
-func _delete_step(n: String, from_pad: bool) -> void:
-	if _armed != n:
-		_disarm(_armed)
-		_armed = n
-		var b := _name_button(n)
-		if b:
-			b.text = "  %s  %s" % [n, pick("Y again: delete", "再按 Y 删除", "再按 Y 刪除", "Y otra vez: borrar", "Y otra vez: borrar") if from_pad else pick("Again: delete", "再按一次删除", "再按一次刪除", "Otra vez: borrar", "Otra vez: borrar")]
-			for c in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
-				b.add_theme_color_override(c, RED)
+# The box over the list: the question, Yes and No, No focused. The rows keep their text, so the list
+# keeps its width; behind the box they take no mouse and no focus.
+func _ask(n: String) -> void:
+	if _asking != "" or _page == null or _scroll == null:
 		return
+	_asking = n
+	_return_focus = get_viewport().gui_get_focus_owner()
+	_rows_parked = []
+	for c in _scroll.find_children("*", "Control", true, false):
+		_rows_parked.append([c, c.mouse_filter, c.focus_mode])
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.focus_mode = Control.FOCUS_NONE
+	_rows_parked.append([_scroll, _scroll.mouse_filter, _scroll.focus_mode])
+	_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_box = PanelContainer.new()
+	_box.name = "CouchLobbyDeleteBox"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = BOX_FILL
+	sb.border_color = BOX_EDGE
+	sb.set_border_width_all(2)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	_box.add_theme_stylebox_override("panel", sb)
+	var inner := VBoxContainer.new()
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	_box.add_child(inner)
+	var q := copy_button(_language, pick("Delete %s?", "删除 %s？", "刪除 %s？", "¿Borrar %s?", "¿Borrar %s?") % n)
+	q.disabled = true
+	q.focus_mode = Control.FOCUS_NONE
+	q.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inner.add_child(q)
+	var pair := HBoxContainer.new()
+	pair.alignment = BoxContainer.ALIGNMENT_CENTER
+	pair.add_theme_constant_override("separation", BOX_BUTTONS_APART)
+	var yes := copy_button(_language, pick("Yes", "是", "是", "Sí", "Sí"))
+	yes.name = "Yes"
+	var no := copy_button(_language, pick("No", "否", "否", "No", "No"))
+	no.name = "No"
+	pair.add_child(yes)
+	pair.add_child(no)
+	inner.add_child(pair)
+	yes.pressed.connect(_delete_asked)
+	no.pressed.connect(func(): _dismiss(true))
+	# Over the list, centred on it, drawn above the menu; a child of the page so the menu's theme reaches it.
+	_box.top_level = true
+	_box.z_index = 10
+	_page.add_child(_box)
+	# The menu's theme greys the focused row among white ones; with two choices the white one reads as chosen,
+	# so in the box the focused one is white and the other grey, and the mouse moves the focus.
+	var bright := yes.get_theme_color("font_color")
+	var dim := yes.get_theme_color("font_focus_color")
+	for b in [yes, no]:
+		var other: Button = no if b == yes else yes
+		b.add_theme_color_override("font_color", dim)
+		for c in ["font_focus_color", "font_pressed_color"]:
+			b.add_theme_color_override(c, bright)
+		b.focus_entered.connect(_light.bind(b, other))
+		# Only a moving mouse takes the focus, so a box opening under a resting cursor still opens on No.
+		b.gui_input.connect(func(e: InputEvent): if e is InputEventMouseMotion and not b.has_focus(): b.grab_focus())
+		b.focus_neighbor_left = b.get_path_to(other)
+		b.focus_neighbor_right = b.get_path_to(other)
+		b.focus_neighbor_top = NodePath(".")
+		b.focus_neighbor_bottom = NodePath(".")
+		b.focus_next = b.get_path_to(other)
+		b.focus_previous = b.get_path_to(other)
+	_scroll.modulate.a = BOX_DIM
+	var k: Vector2 = _scroll.get_global_transform().get_scale()
+	_box.scale = k
+	_box.reset_size()
+	var drawn := _scroll.get_global_transform() * Rect2(Vector2.ZERO, _scroll.size)
+	_box.global_position = drawn.get_center() - _box.get_combined_minimum_size() * k / 2.0
+	no.grab_focus()
+
+# A Button draws its hover colour over its focus colour, so a hovered answer is bright only while it has the focus.
+static func _light(on: Button, off: Button) -> void:
+	for c in ["font_hover_color", "font_hover_pressed_color"]:
+		on.add_theme_color_override(c, on.get_theme_color("font_focus_color"))
+		off.add_theme_color_override(c, off.get_theme_color("font_color"))
+
+# refocus: back on the row it asked from (No, Back); a delete rebuilds the list instead.
+func _dismiss(refocus: bool) -> void:
+	if _asking == "":
+		return
+	_asking = ""
+	if is_instance_valid(_box):
+		_box.get_parent().remove_child(_box)
+		_box.queue_free()
+	_box = null
+	for r in _rows_parked:
+		if is_instance_valid(r[0]):
+			r[0].mouse_filter = r[1]
+			r[0].focus_mode = r[2]
+	_rows_parked = []
+	if is_instance_valid(_scroll):
+		_scroll.modulate.a = 1.0
+	if refocus and is_instance_valid(_return_focus) and _return_focus.is_visible_in_tree():
+		_return_focus.grab_focus()
+	_return_focus = null
+
+func _delete_asked() -> void:
+	var n := _asking
+	if n == "":
+		return
+	_dismiss(false)
 	var names: Array = store.names
 	var at := names.find(n)
 	var after: String = names[at + 1] if at + 1 < names.size() else (names[at - 1] if at > 0 else "")
-	_armed = ""
 	store.forget(n)
 	_build(after)
-
-func _disarm(n: String) -> void:
-	if n.is_empty() or n != _armed:
-		return
-	_armed = ""
-	var b := _name_button(n)
-	if b:
-		b.text = "  " + n
-		for c in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
-			b.remove_theme_color_override(c)
-
-func _name_button(n: String) -> Button:
-	return _page.find_child("Name_" + n, true, false) as Button if _page else null

@@ -13,6 +13,10 @@ extends Node
 #   MP8_RENDER=intro:explore            the same, and at the 5th insert the camera pulled back and panned, the racks logged
 #   MP8_RENDER=snap[:<every s>[:<count>]]  a shot every 1.5 s (40 shots) from the first minigame's load, or from the
 #                                      local lobby's with MP8_SNAP_FROM=lobby; MP8_TAG=<x> names the folder
+#   MP8_CHISEL_TAG=<bottom|top>[:<px>|:<fraction>]  with snap, on Chisel Gauntlet's split screen: every name tag shown
+#                                      and held at the top or the bottom of its tile, at <px>, a fraction (under 5) of the
+#                                      game's size, or the game's size; "built" leaves the build's own; each tag's rect
+#                                      logged once; MP8_CHISEL_NAMES=7 gives every tile a 7-letter name
 #   MP8_LOCALE=EN|ZHS|ZHT|ES|ES_ES     any mode: the game's language from the start (and again at snap's first shot)
 #   MP8_RENDER=text                    Duck Hunt (8 players): the online role reveal for one, two and two long names,
 #                                      and the shouts, in the game's EN, ZHS, ZHT, ES and ES_ES
@@ -83,6 +87,9 @@ var _snap_t := -1.0
 var _snaps := 0
 var _junk: Node = null
 var _junk_round := 0
+var _chisel: Node = null
+var _chisel_logged := false
+const LONG_NAMES := ["MAXWELL", "BEATRIX", "CHARLIE", "DOMINIC", "GABRIEL", "HARRIET", "MALCOLM", "WINSTON"]
 var _own_locale := false   # refusal and text set the language themselves once they start
 
 func say(msg: String) -> void:
@@ -139,6 +146,8 @@ func _on_node_added(node: Node) -> void:
 		_menu = node
 	elif path.ends_with(DIALOG_SCRIPT) and _mode == "refusal":
 		_dialog = node
+	elif path.ends_with("chisel_gauntlet_local_handler.gd") and OS.get_environment("MP8_CHISEL_TAG") != "":
+		_chisel = node
 	elif path.ends_with(HUNTER_SCRIPT) and _mode == "duckhunt":
 		_hunters.append(node)
 	elif path.ends_with(INTRO_SCRIPT) and _mode == "intro":
@@ -147,6 +156,7 @@ func _on_node_added(node: Node) -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_chisel_tags()
 	_pace(delta)
 	_beep()
 	if _busy or _done:
@@ -182,6 +192,36 @@ func _process(delta: float) -> void:
 	if _mode == "title" and is_instance_valid(_menu) and _menu.is_inside_tree():
 		_busy = true
 		_title.call_deferred()
+
+# The tag is the game's overlay: a Label filling a MarginContainer sized to the tile, so its alignment places it.
+func _chisel_tags() -> void:
+	if not is_instance_valid(_chisel) or not ("overlay_templates" in _chisel) or _chisel.overlay_templates.is_empty():
+		return
+	var spec := OS.get_environment("MP8_CHISEL_TAG").split(":")
+	var long := OS.get_environment("MP8_CHISEL_NAMES") == "7"
+	var parts := PackedStringArray()
+	var k := 0
+	for o in _chisel.overlay_templates.values():
+		if not is_instance_valid(o):
+			continue
+		var tag: Label = o.name_label
+		# Saved names run to 7 letters, the widest a tag gets.
+		if long:
+			tag.text = LONG_NAMES[k % LONG_NAMES.size()]
+		k += 1
+		tag.modulate.a = 1.0
+		if not tag.has_meta("mp8_game_size"):
+			tag.set_meta("mp8_game_size", tag.get_theme_font_size("font_size"))
+		if spec[0] != "built":
+			tag.vertical_alignment = VERTICAL_ALIGNMENT_TOP if spec[0] == "top" else VERTICAL_ALIGNMENT_BOTTOM
+		# A size under 5 is a fraction of the game's own.
+		if spec[0] != "built" and spec.size() > 1:
+			var want := float(spec[1])
+			tag.add_theme_font_size_override("font_size", roundi(want * int(tag.get_meta("mp8_game_size")) if want < 5.0 else want))
+		parts.append("%s font %d (game %d) tag %s tile %s" % [tag.text, tag.get_theme_font_size("font_size"), int(tag.get_meta("mp8_game_size")), tag.get_global_rect(), (o as Control).get_global_rect()])
+	if not _chisel_logged and _snaps > 0:
+		_chisel_logged = true
+		say("CHISEL %s: %s" % [":".join(spec), " | ".join(parts)])
 
 func _snap() -> void:
 	await shot("snap_%02d" % _snaps)

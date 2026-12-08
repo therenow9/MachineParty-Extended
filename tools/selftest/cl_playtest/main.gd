@@ -30,6 +30,8 @@ extends Node
 # right knee by the game's own IK, the fallen bodies faded as Debris Platforms' compactor fades; space+keep2
 # leaves a row of 2 at the game's two places. stagger<d> moves the right side (+x) d m along z; across moves each
 # right seat until its plate's z is its row partner's. Every tmclear load logs each row's plates across the table.
+# peashide hides the table's stray peas, peascut takes out the ones under a plate, peasmove moves those along the
+# table into the nearest gap between plates; every tmclear load logs the stray peas under each plate after it.
 # ";ftie=1" stages a tie at The Filter's cut in its first round above 4 players (_filter_tie) and, with
 # PT_SHOTS=<dir>, saves the round's end as built and with each candidate way of showing the tied wrong sorts.
 # ";look=hi" renders 3D at the window's size for the trailer's look test: the root window scales canvas items
@@ -340,7 +342,7 @@ static func parse_launch(text: String) -> Dictionary:
 			out["ftie"] = true
 		elif key == "ownlobby" and val == "1":
 			out["ownlobby"] = true
-		elif key == "tmopt" and Array(val.split("/")).all(func(g): return Array(g.split("+")).all(func(o): return o == "game" or o == "fade" or o == "keep2" or o == "across" or (o.begins_with("stagger") and o.trim_prefix("stagger").is_valid_float()) or (o.begins_with("space") and (o == "space" or o.trim_prefix("space").is_valid_float())) or (o.begins_with("knee") and (o == "knee" or o.trim_prefix("knee").is_valid_float())))):
+		elif key == "tmopt" and Array(val.split("/")).all(func(g): return Array(g.split("+")).all(func(o): return o == "game" or o == "fade" or o == "keep2" or o == "across" or o in ["peashide", "peascut", "peasmove"] or (o.begins_with("stagger") and o.trim_prefix("stagger").is_valid_float()) or (o.begins_with("space") and (o == "space" or o.trim_prefix("space").is_valid_float())) or (o.begins_with("knee") and (o == "knee" or o.trim_prefix("knee").is_valid_float())))):
 			out["tmopt"] = val
 		elif key == "tmdead" and Array(val.split("/")).all(func(g): return g == "all" or Array(g.split("+")).all(func(x): return x.is_valid_int())):
 			out["tmdead"] = val
@@ -1780,6 +1782,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			var m: Node = mg.player_spawn_positions
 			ok("Table Manners at %d: the game's four seats where the game puts them, the coach's own aims" % n,
 				m.get_child_count() == 4 and not mg.coach_handler.coach.mp8_seats_moved, [m.get_child_count(), range(m.get_child_count()).map(func(i): return m.get_child(i).position.z)])
+			_check_table_peas(mg, n)
 			await _check_table_catches(mg, n)
 		if on_mp8 and mg_name == "SmokeBreak":
 			await _check_smoke_toss(mg, n)
@@ -1890,6 +1893,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 				[mg.coach_handler.coach.mp8_anim_by_seat, mg.coach_handler.coach.decals_by_seat_index.size()])
 			if on_mp8:
 				_check_table_rows(mg, n)
+				_check_table_peas(mg, n)
 				await _check_table_catches(mg, n)
 		"KnifeAtTheOffice":
 			ok("Inside Job: the players are spawned", await _wait(func(): return mg.players.size() == n, 60.0), mg.players.size())
@@ -2462,6 +2466,8 @@ func _table_clear(mg, load_index: int) -> void:
 	_tm_spaced = mg.coach_handler.coach.get("mp8_seats_moved") == true
 	_table_options(mg, players)
 	_table_plate_rows(players)
+	_table_peas_option(mg, players)
+	_table_stray_peas(mg, players)
 	var pairs: Array = _table_neighbours(players)
 	say("TMCLEAR same-side neighbours %s" % str(pairs.map(func(pr): return [pr[0].player_seat_position, pr[1].player_seat_position])))
 
@@ -2596,6 +2602,135 @@ func _table_move(p, dz: float, chairs: Array) -> void:
 		chairs.erase(near)
 		near.global_position.z += dz
 	p.global_position.z += dz
+
+# The table's stray peas are one mesh, so a pea is counted as a 3 cm cell of its vertices. Under a plate means
+# inside the plate's rim seen from above. The dummy renderer keeps no vertices, so this needs a window.
+const TM_STRAY := "pea dinner scene4/peas on table cosmetic"
+const TM_PEA_CELL := 0.03
+
+# The stray peas are laid for the game's four plates: kept at 1-4, gone at 5-8, where some lay under the moved plates.
+func _check_table_peas(mg, n: int) -> void:
+	var peas := mg.get_node_or_null(TM_STRAY) as Node3D
+	ok("Table Manners at %d: the table's stray peas %s" % [n, "gone" if n > 4 else "the game's"],
+		peas != null and peas.is_visible_in_tree() == (n <= 4), "missing" if peas == null else peas.is_visible_in_tree())
+
+func _table_stray_peas(mg, players: Array) -> Dictionary:
+	var peas := mg.get_node_or_null(TM_STRAY) as MeshInstance3D
+	if peas == null or peas.mesh == null:
+		say("NOTE TMPEAS: no stray peas mesh")
+		return {}
+	if not peas.is_visible_in_tree():
+		say("MEASURE TMPEAS at %d: the stray peas are hidden" % players.size())
+		return {}
+	# Only the vertices a drawn triangle uses: a cut candidate keeps the others in its arrays.
+	var cells: Dictionary = {}
+	for s in peas.mesh.get_surface_count():
+		var arrays: Array = peas.mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var idx = arrays[Mesh.ARRAY_INDEX]
+		var used: Array = Array(idx) if idx is PackedInt32Array and not idx.is_empty() else range(verts.size())
+		for i in used:
+			var w: Vector3 = peas.global_transform * verts[i]
+			cells[Vector2i(floori(w.x / TM_PEA_CELL), floori(w.z / TM_PEA_CELL))] = Vector2(w.x, w.z)
+	if cells.is_empty():
+		say("NOTE TMPEAS: the stray peas' vertices need a window")
+		return {}
+	var xs: Array = cells.values().map(func(c): return c.x)
+	var zs: Array = cells.values().map(func(c): return c.y)
+	var under: Dictionary = {}
+	var rims := PackedStringArray()
+	for p in players:
+		var plate := p.get_node_or_null(TM_PLATE + "/plate player") as MeshInstance3D
+		if plate == null or plate.mesh == null:
+			continue
+		var box: AABB = plate.global_transform * plate.mesh.get_aabb()
+		var c := Vector2(box.get_center().x, box.get_center().z)
+		var r: float = maxf(box.size.x, box.size.z) / 2.0
+		under[p.player_seat_position] = cells.values().filter(func(w): return w.distance_to(c) < r).size()
+		rims.append("%d (%.2f, %.2f) r %.2f" % [p.player_seat_position, c.x, c.y, r])
+	say("MEASURE TMPEAS at %d: %d stray pea cells, x %.2f..%.2f, z %.2f..%.2f; under each seat's plate %s; plates %s" % [
+		players.size(), cells.size(), xs.min(), xs.max(), zs.min(), zs.max(), str(under), ", ".join(rims)])
+	return under
+
+# This load's stray-peas candidate, on the live mesh: a new mesh of the triangles kept (and moved), so the game's
+# own mesh resource is untouched. A pea is its 3 cm cell, so all of its triangles go or move together.
+func _table_peas_option(mg, players: Array) -> void:
+	var opts := _tm_opt.split("+")
+	var peas := mg.get_node_or_null(TM_STRAY) as MeshInstance3D
+	if peas == null or peas.mesh == null:
+		return
+	if "peashide" in opts:
+		peas.visible = false
+		say("TMPEAS candidate: hidden")
+		return
+	if not ("peascut" in opts or "peasmove" in opts):
+		return
+	var discs: Array = []
+	for p in players:
+		var plate := p.get_node_or_null(TM_PLATE + "/plate player") as MeshInstance3D
+		if plate != null and plate.mesh != null:
+			var box: AABB = plate.global_transform * plate.mesh.get_aabb()
+			discs.append([Vector2(box.get_center().x, box.get_center().z), maxf(box.size.x, box.size.z) / 2.0 + 0.02])
+	var under := func(w: Vector3) -> bool: return discs.any(func(d): return Vector2(w.x, w.z).distance_to(d[0]) < d[1])
+	var to_world: Transform3D = peas.global_transform
+	var mesh := ArrayMesh.new()
+	var moved := 0
+	var cut := 0
+	for s in peas.mesh.get_surface_count():
+		var arrays: Array = peas.mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if verts.is_empty() or idx.is_empty():
+			continue
+		# A pea's cell is off a plate or not as a whole, by the cell's centre of its vertices.
+		var cells: Dictionary = {}
+		for v in verts:
+			var w: Vector3 = to_world * v
+			var c := Vector2i(floori(w.x / TM_PEA_CELL), floori(w.z / TM_PEA_CELL))
+			cells[c] = cells.get(c, Vector3.ZERO) + Vector3(w.x, w.z, 1.0)
+		var shift: Dictionary = {}
+		for c in cells:
+			var m: Vector3 = cells[c]
+			var at := Vector3(m.x / m.z, 0.0, m.y / m.z)
+			if not under.call(at):
+				continue
+			if "peascut" in opts:
+				shift[c] = null
+				cut += 1
+				continue
+			# Along the table to the nearest z where it clears every plate, keeping its x.
+			var best := INF
+			for k in range(1, 200):
+				for sgn in [-1.0, 1.0]:
+					var dz: float = sgn * k * 0.01
+					if absf(dz) < absf(best) and not under.call(at + Vector3(0, 0, dz)):
+						best = dz
+				if best < INF:
+					break
+			shift[c] = best if best < INF else null
+			moved += 1
+		var keep := PackedInt32Array()
+		var new_verts := verts.duplicate()
+		for i in verts.size():
+			var w: Vector3 = to_world * verts[i]
+			var c := Vector2i(floori(w.x / TM_PEA_CELL), floori(w.z / TM_PEA_CELL))
+			if shift.has(c) and shift[c] != null:
+				new_verts[i] = to_world.affine_inverse() * (w + Vector3(0, 0, float(shift[c])))
+		for t in range(0, idx.size(), 3):
+			var gone := false
+			for j in 3:
+				var w: Vector3 = to_world * verts[idx[t + j]]
+				var c := Vector2i(floori(w.x / TM_PEA_CELL), floori(w.z / TM_PEA_CELL))
+				if shift.has(c) and shift[c] == null:
+					gone = true
+			if not gone:
+				keep.append_array([idx[t], idx[t + 1], idx[t + 2]])
+		arrays[Mesh.ARRAY_VERTEX] = new_verts
+		arrays[Mesh.ARRAY_INDEX] = keep
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, peas.get_active_material(s))
+	peas.mesh = mesh
+	say("TMPEAS candidate: %s, %d peas cut, %d moved" % ["cut" if "peascut" in opts else "moved", cut, moved])
 
 func _table_plate_rows(players: Array) -> void:
 	_table_rows_log(players, "plates", _table_plate)

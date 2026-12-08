@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.5 (2026-12-07)
+
+Extended 1.2.5 comes with Better Couch Lobby 1.2.5, More Cosmetics 1.1.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (both unchanged).
+
+- **An outfit picker in the online lobby** (Better Couch Lobby 1.2.5). In an online room your character's Polaroid sits large at the top left, with the couch lobby's hat, glasses and suit rows under it, and the other players' Polaroids sit smaller down the right, in two columns past four. Up and down move between the rows, left and right change one, and the arrows take a click. Change your outfit while the room waits for the host to start, so a big room needn't wear the same thing twice. Players who have Better Couch Lobby see each change at once, on your Polaroid, on your character in the room and in the match; players without it see the outfit you joined in, or the one you wore when someone last joined the room if the host has Better Couch Lobby. Your pick is saved as your outfit, as the Customize screen saves it. A long name ends in "…".
+- **The version is `mp-extended-1.2.5`.** Players on 1.2.0 and 1.2.5 can't join each other; players without Extended still can, at 4 or fewer.
+
+**In the minigames:**
+
+- **Chisel Gauntlet on the couch at 5 to 8: each player's name sits at the top left of their screen,** at two-thirds of the game's size, so it no longer covers much of the cube. 1 to 4 keep the game's.
+- **Table Manners at 5 to 8: the peas scattered on the table are gone.** They were laid for the game's four places, and some showed under the new places' plates. 1 to 4 keep them.
+
+**In the lobby** (Better Couch Lobby 1.2.5):
+
+- **No name:** the saved names list has a NO NAME row above the pencil (ANÓNIMO in Spanish). It gives you the seat's P1 to P8 and is never saved. The list still opens on the pencil.
+- **Deleting a saved name asks first.** In Options, Saved names, Y (Delete on a keyboard, or a click on the row's mark) opens a box, "Delete NAME?", with Yes and No, opening on No; Back answers No. The list no longer grows wider after the first press.
+
 ## 1.2.0 (2026-12-02)
 
 Extended 1.2.0 comes with Better Couch Lobby 1.2.0, More Cosmetics 1.1.0 (unchanged) and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0.

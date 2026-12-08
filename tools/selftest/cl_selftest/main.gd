@@ -84,6 +84,7 @@ func _run() -> void:
 	if not xc:
 		ok("no more_cosmetics registry entries", _loader.registry("more_cosmetics").is_empty(), _loader.registry("more_cosmetics").keys())
 	_merged(p.get_script())
+	_online_picker(p.get_script(), xc)
 	await _name_tags(lobby)
 	await _name_list(lobby)
 	await _name_saved_paths(lobby)
@@ -783,7 +784,7 @@ func _empty_leave(lobby, hits: Array) -> void:
 		store.persist = false
 	var kp: Node = C[0].get_node_or_null("CouchLobbyNamePanel")
 	if kp != null and kp._list != null:
-		kp._pick(0)
+		kp._pick(kp.PENCIL)
 		await frames(2)
 	C[0].name_entry_selector.set_player_name("KB")
 	for down in [true, false]:
@@ -1099,9 +1100,13 @@ func _name_list(lobby) -> void:
 	if store == null:
 		return
 	var P: GDScript = load(_mod_dir("couch_lobby").path_join("name_panel.gd"))
-	ok("next_row skips names in use and stops at the ends", P.next_row(["", "A", "B", "C"], ["B"], 1, 1) == 3 and P.next_row(["", "A", "B"], ["B"], 1, 1) == 1 and P.next_row(["", "A"], ["A"], 1, -1) == 0 and P.next_row(["", "A"], [], 0, -1) == 0)
+	var N: String = P.NO_NAME
+	ok("next_row skips names in use and stops at the ends", P.next_row([N, "", "A", "B", "C"], ["B"], 2, 1) == 4 and P.next_row([N, "", "A", "B"], ["B"], 2, 1) == 2 and P.next_row([N, "", "A"], ["A"], 2, -1) == 1 and P.next_row([N, "", "A"], [], 1, -1) == 0 and P.next_row([N, "", "A"], [], 0, -1) == 0)
+	ok("next_row never skips No name or the pencil, a seat's half-typed blank name aside", P.next_row([N, "", "A"], ["", N], 2, -1) == 1 and P.next_row([N, "", "A"], ["", N], 1, -1) == 0)
 	ok("first_row opens centred on the highlight", P.first_row(12, 0) == 0 and P.first_row(12, 7) == 5 and P.first_row(12, 11) == 7 and P.first_row(3, 2) == 0)
-	ok("list_items puts the names in use after the rest, each in saved order", P.list_items(["A", "B", "C", "D"], ["C", "A"]) == ["", "B", "D", "A", "C"] and P.list_items(["A"], []) == ["", "A"], P.list_items(["A", "B", "C", "D"], ["C", "A"]))
+	ok("list_items: No name, the pencil, then the names in use after the rest, each in saved order", P.list_items(["A", "B", "C", "D"], ["C", "A"]) == [N, "", "B", "D", "A", "C"] and P.list_items(["A"], []) == [N, "", "A"], P.list_items(["A", "B", "C", "D"], ["C", "A"]))
+	ok("No name is never a saveable name", not _loader.compile(_mod_dir("couch_lobby").path_join("name_tags.gd")).is_saveable(N))
+	ok("No name reads NO NAME, ANÓNIMO in both Spanishes", P.no_name_text("en") == "NO NAME" and P.no_name_text("ES") == "ANÓNIMO" and P.no_name_text("es_ES") == "ANÓNIMO" and P.no_name_text("zh_CN") == "NO NAME")
 	ok("kept_in_view scrolls only at the edges", P.kept_in_view(0, 3, 12) == 0 and P.kept_in_view(0, 4, 12) == 0 and P.kept_in_view(0, 5, 12) == 1 and P.kept_in_view(5, 4, 12) == 4 and P.kept_in_view(9, 11, 12) == 7)
 	var kept_names: Array = store.names.duplicate()
 	var kept_persist: bool = store.persist
@@ -1125,8 +1130,11 @@ func _name_list(lobby) -> void:
 	var list = func(x): return x.name_entry_selector.get_node_or_null("CouchLobbyNameList")
 	ok("a join with names saved opens the list", list.call(c) != null)
 	ok("while it shows the seat stays active, the letters and accept button hidden, the pad off the letters", e.active and not e.character_selectors.any(func(s2): return s2.visible) and not c.name_accept_button.visible and not e.is_joystick)
-	ok("a join starts on the pencil", panel._lit == 0, panel._lit)
+	ok("a join starts on the pencil, No name shown above it", panel._lit == P.PENCIL and panel._first == 0, [panel._lit, panel._first])
 	ok("the list shows 5 rows and its arrows", list.call(c) != null and list.call(c).get_child_count() == 7, list.call(c).get_child_count() if list.call(c) else -1)
+	var shown_rows: Array = list.call(c).get_children().filter(func(r): return r is Button) if list.call(c) else []
+	var nn: Button = shown_rows[0] if not shown_rows.is_empty() else null
+	ok("No name is the top row, a bold word, dimmed until lit", nn != null and nn.text == P.no_name_text(TranslationServer.get_locale()) and nn.get_theme_font("font") is FontVariation and (nn.get_theme_font("font") as FontVariation).variation_embolden > 0.0 and nn.self_modulate.a < 1.0, [nn.text if nn else null])
 	await frames(2)
 	await _list_shape(P, panel, list.call(c))
 	# The A that opened the list (a join's, or B's way back here) is still down when it opens.
@@ -1137,7 +1145,7 @@ func _name_list(lobby) -> void:
 	await frames(4)
 	_pad(dev, 0, false)
 	await frames(3)
-	ok("an A held as the list opens picks nothing", list.call(c) != null and not c.active and panel._lit == 0, [list.call(c) != null, c.active, panel._lit])
+	ok("an A held as the list opens picks nothing", list.call(c) != null and not c.active and panel._lit == P.PENCIL, [list.call(c) != null, c.active, panel._lit])
 	await _tap(dev, 0)
 	ok("A on the pencil shows the letters, the name not confirmed", list.call(c) == null and e.is_joystick and e.character_selectors[0].visible and not c.active)
 	ok("and they start blank", P.shown_name(e) == "", P.shown_name(e))
@@ -1166,7 +1174,7 @@ func _name_list(lobby) -> void:
 	await frames(4)
 	var c2 = controls[1]
 	var p2 = c2.get_node("CouchLobbyNamePanel")
-	ok("a join onto a name in use lists it after the free ones, on the pencil", p2._lit == 0 and p2._items == P.list_items(store.names, ["CCC"]) and p2._items.back() == "CCC", p2._items)
+	ok("a join onto a name in use lists it after the free ones, on the pencil", p2._lit == P.PENCIL and p2._items == P.list_items(store.names, ["CCC"]) and p2._items.back() == "CCC", p2._items)
 	await _tap(dev2, 12, 1)
 	ok("a name another seat uses is skipped", store.names[0] == "CCC" and p2._items[p2._lit] == store.names[1], [store.names, p2._lit])
 	for i in p2._items.size():
@@ -1213,6 +1221,23 @@ func _name_list(lobby) -> void:
 	await frames(2)
 	MultiplayerInput._delete_actions_for_device(dev)
 	MultiplayerInput._delete_actions_for_device(dev2)
+	# No name: up from the pencil, then A. The game names a blank seat P<n>; the store keeps nothing.
+	var dev4 := dev + 3
+	MultiplayerInput._create_actions_for_device(dev4)
+	lobby.join(dev4, true)
+	await frames(4)
+	MultiplayerInput._create_actions_for_device(dev4)
+	var c4 = controls[0]
+	var p4 = c4.get_node("CouchLobbyNamePanel")
+	var before: Array = store.names.duplicate()
+	await _tap(dev4, JOY_BUTTON_DPAD_UP, 1)
+	ok("up from the pencil lights No name", p4._lit == 0, p4._lit)
+	await _tap(dev4, JOY_BUTTON_A)
+	ok("A on No name confirms the seat's P<n>", c4.active and c4.player_name == "P%d" % (c4.assigned_player_id + 1) and list.call(c4) == null, c4.player_name)
+	ok("and saves nothing", store.names == before, store.names)
+	lobby.leave(0)
+	await frames(2)
+	MultiplayerInput._delete_actions_for_device(dev4)
 	store.names = kept_names
 	store.persist = kept_persist
 
@@ -1224,8 +1249,8 @@ func _list_shape(P: GDScript, panel, l: Control) -> void:
 	var w: float = P.letters_width(panel.entry)
 	ok("the list is as wide as the 7 letters' row (%.0f on the card)" % w, w > 0.0 and absf(l.size.x - w) < 0.5, [l.size.x, w])
 	var rows: Array = l.get_children().filter(func(r): return r is Button)
-	ok("the names are centred", rows.slice(1).all(func(r): return r.alignment == HORIZONTAL_ALIGNMENT_CENTER and absf(r.size.x - w) < 0.5))
-	var bar: Button = rows[0] if not rows.is_empty() else null
+	ok("No name and the names are centred", rows.filter(func(r): return r != rows[P.PENCIL]).all(func(r): return r.alignment == HORIZONTAL_ALIGNMENT_CENTER and absf(r.size.x - w) < 0.5))
+	var bar: Button = rows[P.PENCIL] if rows.size() > P.PENCIL else null
 	var fill = bar.get_theme_stylebox("normal") if bar else null
 	ok("the pencil row is a filled bar across the list", bar != null and not bar.flat and fill is StyleBoxFlat and fill.bg_color == P.BAR_FILL and absf(bar.size.x - w) < 0.5 and absf(bar.size.y - P.BAR_HEIGHT) < 0.5, [bar.size if bar else null])
 	var pens: Array = bar.find_children("*", "TextureRect", true, false) if bar else []
@@ -1279,7 +1304,7 @@ func _name_saved_paths(lobby) -> void:
 	var ke = kc.name_entry_selector
 	var kp = kc.get_node("CouchLobbyNamePanel")
 	if list.call(kc) != null:
-		kp._pick(0)
+		kp._pick(kp.PENCIL)
 		await frames(2)
 	ke.set_player_name("KB")
 	var enter := InputEventKey.new()
@@ -1297,7 +1322,7 @@ func _name_saved_paths(lobby) -> void:
 	kc.show_name_entry()
 	await frames(3)
 	if list.call(kc) != null:
-		kp._pick(0)
+		kp._pick(kp.PENCIL)
 		await frames(2)
 	ke.set_player_name("KBB")
 	kc.name_accept_button.pressed.emit()
@@ -1439,7 +1464,7 @@ func _name_back(lobby) -> void:
 	var kp = kc.get_node("CouchLobbyNamePanel")
 	ok("a keyboard join opens the list", list.call(kc) != null)
 	await frames(2)
-	kp._pick(0)
+	kp._pick(kp.PENCIL)
 	await frames(2)
 	_key(KEY_X, true)
 	await frames(2)
@@ -1609,26 +1634,89 @@ func _options_page() -> void:
 	var game_backs: int = helper._parked.size()
 	ok("while it shows, the menu's own Back is on screen and closes the page", menu.current_back_button == menu.options_back_button and menu.options_back_button.is_visible_in_tree() and helper._parked.size() > 0)
 	var bbb: Button = page.find_child("Name_BBB", true, false)
+	var scroll: ScrollContainer = page.find_children("*", "ScrollContainer", true, false)[0]
+	var wide := _drawn(scroll).size.x
 	bbb.grab_focus()
 	await frames(1)
 	await _menu_y()
-	ok("a first Y marks the name and deletes nothing", store.names == ["AAA", "BBB", "CCC"] and bbb.text.contains(helper.pick("Y again: delete", "再按 Y 删除", "再按 Y 刪除", "Y otra vez: borrar", "Y otra vez: borrar")), bbb.text)
-	await _menu_y()
-	ok("a second Y deletes it", store.names == ["AAA", "CCC"], store.names)
+	var box: Control = page.get_node_or_null("CouchLobbyDeleteBox")
 	var f := get_viewport().gui_get_focus_owner()
+	ok("Y asks in a box and deletes nothing", box != null and box.is_visible_in_tree() and store.names == ["AAA", "BBB", "CCC"], store.names)
+	ok("the box asks about that name and opens on No", box != null and box.find_children("*", "Button", true, false)[0].text == helper.pick("Delete %s?", "删除 %s？", "刪除 %s？", "¿Borrar %s?", "¿Borrar %s?") % "BBB" and f != null and f.name == "No", f.name if f else null)
+	# The menu greys its focused row; in the box the focused answer is the bright one.
+	var no_b: Button = box.find_child("No", true, false) if box else null
+	var lit := func(b: Button, c: String) -> float: return b.get_theme_color(c).get_luminance()
+	ok("in the box the focused answer is bright and the other dim, unlike the menu's rows", no_b != null
+		and lit.call(no_b, "font_focus_color") > lit.call(no_b, "font_color") and lit.call(no_b, "font_hover_color") == lit.call(no_b, "font_focus_color")
+		and lit.call(bbb, "font_focus_color") < lit.call(bbb, "font_color"),
+		[lit.call(no_b, "font_focus_color"), lit.call(no_b, "font_color"), lit.call(bbb, "font_focus_color"), lit.call(bbb, "font_color")] if no_b else null)
+	# A Button draws hover over focus: a hovered answer without the focus must stay dim.
+	var yes_b: Button = box.find_child("Yes", true, false) if box else null
+	var hov := func() -> Array: return [lit.call(yes_b, "font_hover_color"), lit.call(no_b, "font_hover_color")]
+	var on_no: Array = hov.call() if yes_b and no_b else []
+	if yes_b:
+		yes_b.grab_focus()
+	var on_yes: Array = hov.call() if yes_b and no_b else []
+	if no_b:
+		no_b.grab_focus()
+	ok("in the box only the focused answer is bright under the mouse", on_no.size() == 2 and on_no[0] < on_no[1] and on_yes[0] > on_yes[1]
+		and on_yes[0] == lit.call(yes_b, "font_focus_color") and on_no[0] == lit.call(yes_b, "font_color"), [on_no, on_yes])
+	# The mouse moving over an answer takes the focus, and its colours with it; a click or a resting cursor does not.
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	if yes_b:
+		yes_b.gui_input.emit(click)
+	var after_click := yes_b != null and not yes_b.has_focus()
+	if yes_b:
+		yes_b.gui_input.emit(InputEventMouseMotion.new())
+	var moved: Array = hov.call() if yes_b and no_b else []
+	ok("in the box a moving mouse takes the focus to its answer, and only that", after_click and yes_b.has_focus() and moved == on_yes, [after_click, moved, on_yes])
+	if no_b:
+		no_b.grab_focus()
+	ok("the row keeps its text and the list its width", bbb.text == "  BBB" and absf(_drawn(scroll).size.x - wide) < 0.5, [bbb.text, _drawn(scroll).size.x, wide])
+	ok("behind it the list dims and its rows take no mouse or focus", scroll.modulate.a < 1.0 and bbb.mouse_filter == Control.MOUSE_FILTER_IGNORE and bbb.focus_mode == Control.FOCUS_NONE)
+	await _tap(0, JOY_BUTTON_DPAD_DOWN)
+	await _tap(0, JOY_BUTTON_DPAD_UP)
+	f = get_viewport().gui_get_focus_owner()
+	ok("up and down keep the focus on No", f != null and f.name == "No", f.name if f else null)
+	await _menu_y()
+	ok("a second Y in the box does nothing", store.names == ["AAA", "BBB", "CCC"] and page.find_children("CouchLobbyDeleteBox", "", true, false).size() == 1, store.names)
+	await _tap(0, JOY_BUTTON_A)
+	await frames(2)
+	f = get_viewport().gui_get_focus_owner()
+	ok("A on No closes the box: nothing deleted, the list back, the focus on the name", page.get_node_or_null("CouchLobbyDeleteBox") == null and store.names == ["AAA", "BBB", "CCC"] and scroll.modulate.a == 1.0 and bbb.focus_mode != Control.FOCUS_NONE and f == bbb, [store.names, f.name if f else null])
+	await _menu_y()
+	await _tap(0, JOY_BUTTON_DPAD_RIGHT)
+	f = get_viewport().gui_get_focus_owner()
+	ok("right moves to Yes", f != null and f.name == "Yes", f.name if f else null)
+	await _tap(0, JOY_BUTTON_A)
+	await frames(2)
+	ok("A on Yes deletes it", store.names == ["AAA", "CCC"] and page.get_node_or_null("CouchLobbyDeleteBox") == null, store.names)
+	f = get_viewport().gui_get_focus_owner()
 	ok("the focus moves to the next name", f != null and f.name == "Name_CCC", f.name if f else null)
 	var mark: Button = page.find_child("Delete_AAA", true, false)
 	mark.pressed.emit()
-	ok("one click on a mark deletes nothing", store.names == ["AAA", "CCC"])
-	mark.pressed.emit()
-	ok("a second click on it deletes the name", store.names == ["CCC"], store.names)
+	await frames(1)
+	box = page.get_node_or_null("CouchLobbyDeleteBox")
+	ok("a click on a mark asks too", box != null and store.names == ["AAA", "CCC"])
+	var yes: Button = box.find_child("Yes", true, false) if box else null
+	if yes:
+		yes.pressed.emit()
+		await frames(2)
+	ok("and Yes deletes the name", store.names == ["CCC"], store.names)
+	(page.find_child("Name_CCC", true, false) as Button).grab_focus()
 	await _menu_y()
 	# The menu's own Back path: its _process presses current_back_button on action_3 (the C key here).
 	_key(KEY_C, true)
 	await frames(2)
 	_key(KEY_C, false)
 	await frames(2)
-	ok("Back backs out: the page gone, Options back, the marked name kept", lang.get_parent().get_node_or_null("CouchLobbySavedNamesPage") == null and lang.visible and store.names == ["CCC"], store.names)
+	ok("Back with the box up answers No: the box gone, the page still open, nothing deleted", page.get_node_or_null("CouchLobbyDeleteBox") == null and lang.get_parent().get_node_or_null("CouchLobbySavedNamesPage") != null and store.names == ["CCC"], store.names)
+	_key(KEY_C, true)
+	await frames(2)
+	_key(KEY_C, false)
+	await frames(2)
+	ok("Back again backs out: the page gone, Options back", lang.get_parent().get_node_or_null("CouchLobbySavedNamesPage") == null and lang.visible and store.names == ["CCC"], store.names)
 	ok("and the menu's own Back is restored, its connections back", menu.current_back_button == menu.options_back_button and menu.options_back_button.pressed.get_connections().size() == game_backs and menu.get("current_active_container") == &"Options", [menu.options_back_button.pressed.get_connections().size(), game_backs, menu.get("current_active_container")])
 	store.names = []
 	row.pressed.emit()
@@ -1715,7 +1803,9 @@ func _options_page_walk(menu: Node, row: Button, store) -> void:
 	n05.grab_focus()
 	await frames(2)
 	await _menu_y()
-	await _menu_y()
+	await _tap(0, JOY_BUTTON_DPAD_LEFT)
+	await _tap(0, JOY_BUTTON_A)
+	await frames(2)
 	var f3 := get_viewport().gui_get_focus_owner()
 	ok("a delete in the walk takes N05 and focuses N06", not store.names.has("N05") and f3 != null and f3.name == "Name_N06", [store.names.size(), f3.name if f3 else null])
 	page = row.get_parent().get_node_or_null("CouchLobbySavedNamesPage")
@@ -1830,6 +1920,91 @@ func _mod_dir(id: String) -> String:
 	if node != null and node.has_meta("mpml_dir"):
 		return node.get_meta("mpml_dir")
 	return _loader.dir_of(id)
+
+# The online lobby's outfit picker, without a room: its lists for this setup, a step and the glasses rule, and
+# where the other players' cards go for each count. The picker on a live lobby is cl_online_render's.
+# The outfit sync's checks on what arrives, and its RPC table, which a peer reads by index: a change to it
+# without a PROTOCOL bump would call the wrong method on a peer running the other version.
+func _online_sync(dir: String) -> void:
+	var S: GDScript = _loader.compile(dir.path_join("online_outfit.gd"))
+	ok("online_outfit.gd compiles", S != null)
+	if S == null:
+		return
+	var k: String = S.KEY
+	ok("a peer announces the protocol as an int", S.announced({k: S.PROTOCOL}) and not S.announced({k: S.PROTOCOL + 1})
+		and not S.announced({k: str(S.PROTOCOL)}) and not S.announced({k: float(S.PROTOCOL)}) and not S.announced({}) and not S.announced(null))
+	var long := "x".repeat(S.MAX_ID)
+	ok("an outfit is three strings of at most MAX_ID", S.valid(["tophat", "", "red"]) and S.valid([long, long, long])
+		and not S.valid([long + "x", "", "red"]) and not S.valid(["tophat", "red"]) and not S.valid(["tophat", "", "red", "x"])
+		and not S.valid(["tophat", 3, "red"]) and not S.valid({0: "a"}) and not S.valid(null))
+	# The Steam host's broadcast replaces every entry; the overlay puts the picks back, and only on players in the room.
+	var room := {2: {"name": "A", "customization": ["none", "", "red"]}, 3: {"name": "B", "customization": ["tophat", "", "blue"]}}
+	var picks := {2: ["hard_hat", "sunglasses", "green"], 9: ["tophat", "", "red"]}
+	S.overlay(room, picks)
+	ok("the overlay writes a pick back after an overwrite", room[2]["customization"] == ["hard_hat", "sunglasses", "green"] and room[2]["name"] == "A", room[2])
+	ok("the overlay leaves the others and adds no one", room[3]["customization"] == ["tophat", "", "blue"] and not room.has(9), room.keys())
+	(picks[2] as Array)[0] = "beer_hat"
+	ok("the overlay writes a copy", room[2]["customization"][0] == "hard_hat")
+	var rpcs = S.get_rpc_config()
+	var cfg = rpcs.values()[0] if rpcs is Dictionary and rpcs.size() == 1 else null
+	ok("PROTOCOL %d's RPC table: _outfit_rpc alone, any peer, remote, reliable" % S.PROTOCOL, S.PROTOCOL == 1 and cfg is Dictionary
+		and str(rpcs.keys()[0]) == "_outfit_rpc" and cfg.get("rpc_mode") == MultiplayerAPI.RPC_MODE_ANY_PEER and cfg.get("call_local") == false
+		and cfg.get("transfer_mode") == MultiplayerPeer.TRANSFER_MODE_RELIABLE, rpcs)
+
+func _online_picker(P: GDScript, xc: bool) -> void:
+	say("step: online outfit picker")
+	var dir := _mod_dir("couch_lobby")
+	var M: GDScript = _loader.compile(dir.path_join("main.gd"))
+	var O: GDScript = _loader.compile(dir.path_join("online_lobby.gd"))
+	ok("online_lobby.gd compiles", O != null)
+	if O == null or M == null:
+		return
+	var G: Array = O.game_lists()
+	ok("the online hats and suits are the game's lobby panel's, none as \"\"", G[0].size() >= 8 and G[0][0] == "" and not G[0].has("none") and G[0].has("hard_hat")
+		and G[1] == Array(Globals.suit_colors), G)
+	var lists: Dictionary = M.online_lists(O, P, _loader.registry("more_cosmetics"))
+	ok("the game's lists are there", lists["game"], lists.get("game"))
+	var cat := {}
+	if xc:
+		var C: GDScript = _loader.compile(_mod_dir("more_cosmetics").path_join("catalog.gd"))
+		cat = C.get_script_constant_map() if C else {}
+	ok("online hats for this setup", lists["hats"] == G[0] + cat.get("HATS", []), lists["hats"])
+	ok("online glasses for this setup", lists["glasses"] == O.GLASSES + (XC_GLASSES if xc else []), lists["glasses"])
+	ok("online suits for this setup", lists["suits"] == G[1] + (cat["COLORS"].keys() if xc else []), lists["suits"])
+	ok("online blocking hats for this setup", lists["no_glasses_hats"] == O.NO_GLASSES_HATS + (["xc_diving_helmet", "xc_dragonborn_helmet"] if xc else []), lists["no_glasses_hats"])
+	ok("online lists come out clean", lists["ok"], lists)
+	ok("none is the empty name online, first in hats and glasses", lists["hats"][0] == "" and lists["glasses"][0] == "" and not lists["hats"].has("none"))
+	var bad: Dictionary = M.online_lists(O, P, {"glasses": ["x_glasses", 3], "api": "not a mod"})
+	ok("a malformed list is noted, the good part kept", not bad["ok"] and bad["glasses"] == O.GLASSES + ["x_glasses"] and bad["hats"] == G[0], bad)
+	ok("without the glasses picker the game's lists stand", M.online_lists(O, null, _loader.registry("more_cosmetics"))["hats"] == G[0])
+	var L := ["", "a", "b"]
+	ok("a step goes to the next item", O.stepped(L, "", 1) == "a" and O.stepped(L, "a", 1) == "b")
+	ok("a step wraps both ways", O.stepped(L, "b", 1) == "" and O.stepped(L, "", -1) == "b")
+	ok("an unknown item steps from the first", O.stepped(L, "zzz", 1) == "a", O.stepped(L, "zzz", 1))
+	_online_sync(dir)
+	var lists3 := [G[0], O.GLASSES, G[1]]
+	var B: Array = O.NO_GLASSES_HATS
+	var before := ["traffic_cone", "sunglasses", "red"]
+	ok("a hat that blocks glasses takes them off", O.picked(before, 0, 1, lists3, B) == ["maska_helmet", "", "red"], O.picked(before, 0, 1, lists3, B))
+	ok("the glasses row stays put under that hat", O.picked(["maska_helmet", "", "red"], 1, 1, lists3, B) == ["maska_helmet", "", "red"])
+	ok("glasses step under an ordinary hat", O.picked(["tophat", "", "red"], 1, 1, lists3, B) == ["tophat", "sunglasses", "red"])
+	ok("the suit steps alone", O.picked(before, 2, -1, lists3, B) == ["traffic_cone", "sunglasses", "purple"])
+	ok("a pick leaves the outfit it came from alone", before == ["traffic_cone", "sunglasses", "red"])
+	# The owner's pick: one column up to 4 others, two from 5, a last card alone centred; clear of SKIP INTRO.
+	for n in range(1, 8):
+		var pl: Array = O.side_places(n, 960.0)
+		var sc: float = pl[0]
+		var at: Array = pl[1]
+		var xs := {}
+		for v in at:
+			xs[v.x] = true
+		var cols := 1 if n <= O.ONE_COLUMN else 2
+		var odd: bool = cols == 2 and n % 2 == 1
+		ok("%d others: %d column(s)" % [n, cols], xs.size() == cols + (1 if odd else 0), [sc, at])
+		ok("%d others: inside the side, above SKIP INTRO" % n, at.all(func(v): return v.y >= O.SIDE_TOP and v.y + O.CARD.y * sc <= O.SIDE_BOTTOM + 0.01 and v.x + O.CARD.x * sc <= 960.0 - O.MARGIN + 0.01), [sc, at])
+		if odd:
+			ok("%d others: the last card centred under the pair" % n, absf(at[-1].x - (at[0].x + at[1].x) * 0.5) < 0.01, at)
+	ok("no others, no places", O.side_places(0, 960.0)[1].is_empty())
 
 func _merged(P: GDScript) -> void:
 	say("step: registry validation")

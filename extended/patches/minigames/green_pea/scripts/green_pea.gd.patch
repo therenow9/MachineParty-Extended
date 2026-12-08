@@ -37,7 +37,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	camera.current = true
  
  	if multiplayer.is_server():
-@@ -113,12 +139,358 @@ func spawn_players():
+@@ -113,12 +139,371 @@ func spawn_players():
  	coach_handler.set_players(player_characters)
  
  
@@ -94,6 +94,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +	_mp8_space_rows(base)
 +	_mp8_map_animations(base)
 +	_mp8_clear_table_cans()
++	_mp8_clear_table_peas()
 +
 +	print("[MP8] Table Manners: seats %d -> %d, z = %s" % [base, _mp8_seat_z.size(), str(_mp8_seat_z)])
 +
@@ -304,6 +305,18 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
 +	])
 +
 +
++# The table's stray peas are one mesh laid for the game's 4 places; at 5-8 some lie under the new places'
++# plates, so it goes with the cans.
++func _mp8_clear_table_peas() -> void :
++
++	var peas := get_node_or_null("pea dinner scene4/peas on table cosmetic") as Node3D
++	if peas == null:
++		print("[MP8] Table Manners: stray peas not found, left")
++		return
++	peas.visible = false
++	print("[MP8] Table Manners: hid the stray peas")
++
++
 +# Hides the cans on the table, which block the new seats' plates. Chosen by position, not name: other
 +# `pea can*` meshes are set dressing on a far ledge. Hidden, not freed; their collision is left alone.
 +func _mp8_clear_table_cans() -> int :
@@ -396,7 +409,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	if finished:
  		return
  
-@@ -152,6 +524,9 @@ func remove_player_rpc(_network_id: int):
+@@ -152,6 +537,9 @@ func remove_player_rpc(_network_id: int):
  
  
  func player_disconnected(_network_id: int):
@@ -406,7 +419,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	super.player_disconnected(_network_id)
  
  	if not multiplayer.is_server():
-@@ -162,10 +537,37 @@ func player_disconnected(_network_id: int):
+@@ -162,10 +550,37 @@ func player_disconnected(_network_id: int):
  	await get_tree().create_timer(1.0).timeout
  
  	if multiplayer.is_server():
@@ -444,7 +457,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	if player_characters.has(_network_id):
  		if ach_active:
  			player_characters[_network_id].trigger_achievement_rpc.rpc()
-@@ -185,6 +587,21 @@ func _on_player_finished(_network_id: int):
+@@ -185,6 +600,21 @@ func _on_player_finished(_network_id: int):
  
  func _on_player_died(_network_id: int):
  
@@ -466,7 +479,7 @@ diff --git a/minigames/green_pea/scripts/green_pea.gd b/minigames/green_pea/scri
  	if active_players.has(_network_id):
  		active_players.erase(_network_id)
  
-@@ -192,6 +609,18 @@ func _on_player_died(_network_id: int):
+@@ -192,6 +622,18 @@ func _on_player_died(_network_id: int):
  
  func _on_player_halfway(_network_id: int):
  

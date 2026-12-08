@@ -2,14 +2,14 @@
 
 [![Eight players in the wheat field, in More Cosmetics' hats and glasses, under the Machine Party: Extended logo](images/thumb_1280.jpg)](https://youtu.be/rwQyxxX0Bdo)
 
-### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.2.0/Machine-Party-Extended-1.2.0.zip) (6.4 MB)
-### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.2.0/Machine-Party-Extended-1.2.0-with-GameCube.zip) (6.6 MB)
+### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.2.5/Machine-Party-Extended-1.2.5.zip) (6.4 MB)
+### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.2.5/Machine-Party-Extended-1.2.5-with-GameCube.zip) (6.6 MB)
 
 **[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)**
 
 [All downloads](https://github.com/therenow9/MachineParty-Extended/releases/latest), including each mod on its own.
 
-Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.2.0,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
+Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.2.5,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
 
 It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16). [Offline Bots](#playing-with-bots) isn't included, but it's fully supported: add bots to a couch game, or try Extended with nobody else around.
 
@@ -19,6 +19,7 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 
 <img src="images/shot_chairs.png" width="49%" alt="All eight players in the waiting room, in More Cosmetics' hats">
 <img src="images/shot_lobby.png" width="49%" alt="The local lobby with 8 seats and a Polaroid of each player">
+<img src="images/shot_online.png" width="49%" alt="The online lobby at 8 players: your Polaroid large at the top left with the hat, glasses and suit rows, everyone else's down the right">
 <img src="images/shot_firearm_factory.png" width="49%" alt="Firearm Factory at 8 players, with workbenches along the walls">
 <img src="images/shot_wheat_field.png" width="49%" alt="Eight players in a row in the wheat field">
 <img src="images/shot_names.png" width="49%" alt="The couch lobby's name screens with saved names under the pencil">
@@ -27,6 +28,8 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 ## What it adds
 
 - **All 15 minigames at up to 8 players:** [the full list](#the-minigames) of what changes in each is below. With 1 to 4 players, on the couch or online, every minigame plays as in the game.
+- **Layouts for 5 or 6 players,** not only for 8: [Debris Platforms](#debris-platforms) has six decks, [Firearm Factory](#firearm-factory) six workbenches and [Table Manners](#table-manners) six places, three a side. On the couch the split screen is 3 columns at 5 or 6 players, and 4 at 7 or 8.
+- **An outfit picker in the online lobby,** from the Better Couch Lobby it comes with: your character large at the top left with hat, glasses and suit rows under it, everyone else's down the right, so a big room needn't wear the same thing twice. Players with Better Couch Lobby see each change at once; players without it see the outfit you joined in, or the one you wore when someone last joined the room if the host has Better Couch Lobby.
 - **8 seats in the local lobby,** with seats 5–8 in a second row behind the original four, and eight player cards side by side along the bottom.
 - **An 8-slot session intro.** With 5 to 8 players, every player's tube goes into its own socket and every name lights on its own bar.
 - **The wheat field with 5 to 8 players.** Players 5 to 8 start in a second row, in the gaps, so everyone stays in view.
@@ -53,7 +56,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 ### Chisel Gauntlet
 
 - **5 to 8 players:** extra seats between the game's four, at 45 degrees, each with its own desk and sign. The shotgun checks the seats in order around the circle.
-- **On the couch at 5 to 8:** the split screen is 3 columns at 5 or 6 players, and 4 at 7 or 8.
+- **On the couch at 5 to 8:** the split screen is 3 columns at 5 or 6 players, and 4 at 7 or 8. Each player's name sits at the top left of their screen at two-thirds of the game's size, clear of the cube.
 - **The memorise phase at 5 to 8:** the other players are hidden while you memorise, and the camera at an added seat swings toward its screen.
 - **Cubes follow the stick on screen,** diagonals included, at any player count: a controller press moves to the nearest uncut cube that way as your screen shows it. Mouse and keyboard are unchanged.
 - **Scoring:** the game's own.
@@ -151,6 +154,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **Eight places at 7 or 8 players,** four a side. At 7 one place stays empty with its chair, as the game's fourth does at 3. 1 to 4 players keep the game's table.
 - **Six places at 5 or 6 players,** three a side. At 5 one place stays empty with its chair.
 - **The places are spaced evenly along the table at 5 to 8,** the game's four and their chairs moved too, with the plates across from each other as in the game, so no player's hands reach a neighbour's knees and a player who falls face down doesn't hide the next plate (a wide brim, such as the sombrero's, still covers part of it at 8).
+- **No stray peas on the table at 5 to 8.** The game's are laid for its four places, and some showed under the moved plates. 1 to 4 players keep them.
 - **The coach can catch two in one glance** in a round that starts with 6 or more players, however many are still eating. He shoots both, back to back, in one motion: his arm swings straight from the first player to the second. At seats 5 to 8 he aims at the player in that seat, and where a player sits within his reach he draws the gun back. A round that starts with 5 or fewer keeps the game's own rule.
 - **Scoring: changed.** Everyone scores by rank: players shot before halfway lowest, in the order they were shot, then players shot after it, then the finishers, with the first to finish highest and 1 more. The game's points for halfway are gone.
 
@@ -195,7 +199,7 @@ To check it loaded, look for `mp8_support: [READY]` in the game log. To uninstal
 
 ## Online play
 
-Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.2`); a player on another version, 1.0 and 1.1.x included, is refused, and the game says which versions differ. Players on Overtime can't join.
+Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.2.5`); a player on another version, 1.0, 1.1.x and 1.2.0 included, is refused, and the game says which versions differ. Players on Overtime can't join.
 
 Players without the mod can join a Machine Party: Extended room, and Extended players a room without it, while it has 4 players or fewer. Rooms of 5 to 8 need Extended for everyone. While anyone in the room lacks Extended, every minigame plays as the game's own (apart from Extended's fixes for four of the game's own bugs), the lobby has the game's 4 seats, and a 5th player is refused. A player joining or leaving counts from the next minigame.
 

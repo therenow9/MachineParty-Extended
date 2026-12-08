@@ -9,7 +9,9 @@ extends Node
 # =pencil every seat on the shipped list, half on the pencil; =layout the shipped outfit view
 # (cards clear of each other and of LEAVE, icons at least their own size), the list and the letters.
 # =built also shoots LEAVE unlit and lit in an empty lobby. =open the join's list after two seats took names,
-# one shot per place it could open.
+# one shot per place it could open. =confirm the shipped Saved names page before and after a first Y, its width
+# measured, then each delete popup candidate over it. =noname each seat's join list with a No name row
+# candidate beside the pencil, unlit and lit.
 
 const LOBBY := "res://scenes/local_lobby/local_lobby.tscn"
 const MAIN_MENU := "res://scenes/main_menu/main_menu.tscn"
@@ -99,6 +101,10 @@ func _run() -> void:
 		await _page_variants()
 		finish()
 		return
+	if OS.get_environment("CL_NAMES_RENDER") == "confirm":
+		await _confirm_shots()
+		finish()
+		return
 	get_tree().change_scene_to_file(LOBBY)
 	await frames(30)
 	await get_tree().create_timer(1.5).timeout
@@ -133,6 +139,10 @@ func _run() -> void:
 		return
 	if OS.get_environment("CL_NAMES_RENDER") == "open":
 		await _open_shots()
+		finish()
+		return
+	if OS.get_environment("CL_NAMES_RENDER") == "noname":
+		await _noname_shots()
 		finish()
 		return
 
@@ -199,8 +209,8 @@ func _open_shots() -> void:
 			var used: Array = panel.in_use()
 			var free: Array = store.names.filter(func(n): return not used.has(n))
 			var taken: Array = store.names.filter(func(n): return used.has(n))
-			panel._items = [""] + (store.names if v[0] in ["a", "b"] else free + taken if v[0] == "c" else free)
-			panel._lit = panel.next_row(panel._items, used, 0, 1) if v[0] == "b" else 0
+			panel._items = [panel.NO_NAME, ""] + (store.names if v[0] in ["a", "b"] else free + taken if v[0] == "c" else free)
+			panel._lit = panel.next_row(panel._items, used, panel.PENCIL, 1) if v[0] == "b" else panel.PENCIL
 			if v.ends_with("_end"):
 				panel._lit = panel.next_row(panel._items, used, panel._items.size(), -1)
 			panel._first = 0 if v == "b_top" else panel.first_row(panel._items.size(), panel._lit)
@@ -256,17 +266,22 @@ func _built() -> void:
 		await _shot("built_options_row")
 		helper.row.pressed.emit()
 		await frames(3)
-		var b: Button = helper._name_button("ALEX")
+		var b: Button = _name_row(helper, "ALEX")
 		if b:
 			b.grab_focus()
-			helper._delete_step("ALEX", true)
 		await _shot("built_options_page")
-		# The widest case: a pad's mark on the widest 7-letter name.
-		var wide: Button = helper._name_button("WWWWWWW")
+		helper._ask("ALEX")
+		await frames(3)
+		await _shot("built_options_box")
+		helper._dismiss(false)
+		# The widest case: the box over the widest 7-letter name.
+		var wide: Button = _name_row(helper, "WWWWWWW")
 		if wide:
 			wide.grab_focus()
-			helper._delete_step("WWWWWWW", true)
-		await _shot("built_options_page_wide")
+			helper._ask("WWWWWWW")
+		await frames(3)
+		await _shot("built_options_box_wide")
+		helper._dismiss(false)
 		menu.current_back_button.pressed.emit()
 	store.names = kept
 	store.persist = persist
@@ -293,7 +308,7 @@ func _pencil_shot() -> void:
 	for i in controls.size():
 		var panel = controls[i].get_node_or_null("CouchLobbyNamePanel")
 		if panel and panel._list != null:
-			panel._lit = 0 if i % 2 == 0 else mini(1 + i, panel._items.size() - 1)
+			panel._lit = panel.PENCIL if i % 2 == 0 else mini(1 + i, panel._items.size() - 1)
 			panel._first = 0
 			panel._build()
 	await _measure_and_shot("pencil")
@@ -362,7 +377,7 @@ func _name_screens(id: String) -> void:
 	for i in panels.size():
 		var p = panels[i]
 		if p and p._list != null:
-			p._lit = 0 if i % 2 == 0 else mini(1 + i, p._items.size() - 1)
+			p._lit = p.PENCIL if i % 2 == 0 else mini(1 + i, p._items.size() - 1)
 			p._first = 0
 			p._build()
 	await frames(2)
@@ -373,7 +388,7 @@ func _name_screens(id: String) -> void:
 	await _measure_and_shot("%s_list" % id)
 	for p in panels:
 		if p and p._list != null:
-			p._pick(0)
+			p._pick(p.PENCIL)
 	for c in controls:
 		c.name_entry_selector.set_player_name("WWWWWWW")
 	await _measure_and_shot("%s_letters" % id)
@@ -627,11 +642,11 @@ func _page_variants() -> void:
 				var hint: Control = page.get_child(page.get_child_count() - 1)
 				ok("shipped, %d names: the hint ends above Back" % count, _drawn(hint).end.y <= _drawn(back).position.y, [_drawn(hint).end.y, _drawn(back).position.y])
 				ok("shipped, %d names: a scrollbar only when they don't all fit" % count, bar.is_visible_in_tree() == (list.size.y > scroll.size.y + 0.5), [list.size.y, scroll.size.y])
-				helper._name_button(store.names[0]).grab_focus()
+				_name_row(helper, store.names[0]).grab_focus()
 				await frames(6)
 				ok("shipped, %d names, at the top: no row cut" % count, _cut_rows(scroll).is_empty(), _cut_rows(scroll))
 				await _shot("page_shipped_n%d_top" % count)
-				helper._name_button(store.names[-1]).grab_focus()
+				_name_row(helper, store.names[-1]).grab_focus()
 				await frames(6)
 				ok("shipped, %d names, at the end: no row cut" % count, _cut_rows(scroll).is_empty(), _cut_rows(scroll))
 				await _shot("page_shipped_n%d_end" % count)
@@ -649,14 +664,14 @@ func _page_variants() -> void:
 			scroll.custom_minimum_size = Vector2(w, k * pitch - list.get_theme_constant("separation"))
 			scroll.theme = lang_scroll.theme
 			await frames(3)
-			var first: Button = helper._name_button(store.names[0])
+			var first: Button = _name_row(helper, store.names[0])
 			first.grab_focus()
 			var id := "page_%s_n%d" % [v["id"], count]
 			say("PAGE on %s, page shown %s" % [menu.get("current_active_container"), page.is_visible_in_tree()])
 			say("PAGE %s: width %.0f, %d whole rows, row %.0f, pitch %.0f, list %s, scroll %s, Back %s" % [id, w, k, line.size.y, pitch, list.size, _drawn(scroll), _drawn(back)])
 			await _shot(id + "_top")
 			if count > k:
-				helper._name_button(store.names[-1]).grab_focus()
+				_name_row(helper, store.names[-1]).grab_focus()
 				await frames(6)
 				await _shot(id + "_end")
 			back.pressed.emit()
@@ -740,3 +755,217 @@ func _menu_button(like: Button, text: String) -> Button:
 	b.focus_neighbor_top = NodePath()
 	b.focus_neighbor_bottom = NodePath()
 	return b
+
+# --- 1.2.5: the delete confirm and the No name row -----------------------------------
+
+# Per seat: where the row sits (above or below the pencil), its text (NO NAME, or the P<n> it gives) and its look.
+const NONAME := [
+	{"at": "below", "text": "word", "look": "bold"},
+	{"at": "below", "text": "word", "look": "italic"},
+	{"at": "above", "text": "word", "look": "bold"},
+	{"at": "above", "text": "word", "look": "italic"},
+	{"at": "below", "text": "seat", "look": "italic"},
+	{"at": "below", "text": "seat", "look": "bold"},
+	{"at": "above", "text": "seat", "look": "italic"},
+	{"at": "below", "text": "word", "look": "bold+italic"},
+]
+
+func _look(base: Font, look: String) -> Font:
+	var f := FontVariation.new()
+	f.base_font = base
+	if "bold" in look:
+		f.variation_embolden = 0.9
+	if "italic" in look:
+		f.variation_transform = Transform2D(Vector2(1.0, 0.0), Vector2(0.35, 1.0), Vector2.ZERO)
+	return f
+
+func _noname_shots() -> void:
+	var store = _loader.registry("couch_lobby").get("names")
+	ok("the names store is up", store != null)
+	if store == null:
+		return
+	var kept: Array = store.names.duplicate()
+	var persist: bool = store.persist
+	store.persist = false
+	store.names = SAVED.duplicate()
+	for i in controls.size():
+		lobby.leave(i)
+	await frames(5)
+	for i in controls.size():
+		if i == KEYBOARD_SEAT:
+			lobby.join(-1, false)
+		else:
+			lobby.join(20 + i, true)
+	await frames(10)
+	for lit_row in [false, true]:
+		var parts := PackedStringArray()
+		for i in controls.size():
+			var panel = controls[i].get_node_or_null("CouchLobbyNamePanel")
+			if panel == null or panel._list == null:
+				continue
+			var v: Dictionary = NONAME[i % NONAME.size()]
+			panel._lit = 0
+			panel._first = 0
+			panel._build()
+			var list: VBoxContainer = panel._list
+			# Children: the up arrow, the pencil, names, the down arrow. The row goes in and the last name out,
+			# so the list keeps its height.
+			var row: Button = panel._row(1, false)
+			row.text = pick("NO NAME", "无名", "無名", "ANÓNIMO", "ANÓNIMO") if v["text"] == "word" else "P%d" % (i + 1)
+			row.add_theme_font_override("font", _look(load(FONT), v["look"]))
+			row.self_modulate.a = panel.LIT if lit_row else panel.UNLIT
+			if lit_row:
+				list.get_child(1).self_modulate.a = panel.UNLIT
+				for c in list.get_child(1).get_children():
+					c.modulate.a = panel.UNLIT
+			list.add_child(row)
+			list.move_child(row, 1 if v["at"] == "above" else 2)
+			var last := list.get_child(list.get_child_count() - 2)
+			list.remove_child(last)
+			last.queue_free()
+			(list.get_child(list.get_child_count() - 1) as CanvasItem).self_modulate.a = 1.0
+			await frames(2)
+			parts.append("P%d %s/%s/%s row %s list %s" % [i + 1, v["at"], v["text"], v["look"], _drawn(row), _drawn(list)])
+		say("NONAME %s%s: %s" % [setup, " lit" if lit_row else "", " | ".join(parts)])
+		await _shot("noname_" + ("lit" if lit_row else "unlit"))
+	store.names = kept
+	store.persist = persist
+
+# Each candidate in the page's own column: a box over the list with Yes and No (No focused), the list
+# swapped for the question and Yes and No as menu rows, and a box with the pad's buttons as text.
+const CONFIRMS := ["box", "rows", "prompt"]
+
+func _confirm_shots() -> void:
+	setup = "menu"
+	var store = _loader.registry("couch_lobby").get("names")
+	ok("the names store is up", store != null)
+	if store == null:
+		return
+	var kept: Array = store.names.duplicate()
+	var persist: bool = store.persist
+	store.persist = false
+	store.names = SAVED.duplicate()
+	Globals.splash_screen_viewed = true
+	get_tree().change_scene_to_file(MAIN_MENU)
+	await frames(30)
+	await get_tree().create_timer(6.0).timeout
+	var root := get_tree().current_scene
+	var menu: Node = root if root.has_method("set_current_active_container") else root.get_node_or_null("MainMenuScene")
+	var helper: Node = menu.get_node_or_null("CouchLobbySavedNames") if menu else null
+	ok("the Options helper is up", helper != null)
+	if helper == null:
+		store.names = kept
+		store.persist = persist
+		return
+	menu.set_current_active_container(&"Options")
+	await get_tree().create_timer(1.0).timeout
+	helper.row.pressed.emit()
+	await frames(3)
+	var page: Control = helper._page
+	var scroll: ScrollContainer = page.find_children("*", "ScrollContainer", true, false)[0]
+	var b: Button = _name_row(helper, "ALEX")
+	b.grab_focus()
+	await frames(6)
+	var before := _drawn(scroll)
+	await _shot("confirm_page_before")
+	helper._ask("ALEX")
+	await frames(6)
+	var armed := _drawn(scroll)
+	say("CONFIRM built: the list %s before Y, %s with the box up (%+.0f px wide)" % [before, armed, armed.size.x - before.size.x])
+	ok("the built box keeps the list's width", absf(armed.size.x - before.size.x) < 0.5, [before.size.x, armed.size.x])
+	await _shot("confirm_page_box_built")
+	helper._dismiss(false)
+	await frames(3)
+	var language: Button = helper._language
+	for v in CONFIRMS:
+		b.grab_focus()
+		await frames(3)
+		var made: Array = _confirm_proto(v, page, scroll, language, "ALEX")
+		await frames(6)
+		say("CONFIRM %s: %s, the list %s" % [v, _drawn(made[0]), _drawn(scroll)])
+		await _shot("confirm_" + v)
+		for n in made:
+			n.queue_free()
+		scroll.modulate.a = 1.0
+		for ch in page.get_children():
+			(ch as CanvasItem).visible = true
+		await frames(3)
+	menu.current_back_button.pressed.emit()
+	store.names = kept
+	store.persist = persist
+
+func hb_no(box: Control) -> Button:
+	var bs := box.find_children("*", "Button", true, false)
+	return bs[bs.size() - 1]
+
+func _confirm_proto(v: String, page: Control, scroll: ScrollContainer, like: Button, n: String) -> Array:
+	var q := pick("Delete %s?", "删除 %s？", "刪除 %s？", "¿Borrar %s?", "¿Borrar %s?") % n
+	var yes := pick("Yes", "是", "是", "Sí", "Sí")
+	var no := pick("No", "否", "否", "No", "No")
+	if v == "rows":
+		for ch in page.get_children():
+			if ch != page.get_child(0):
+				(ch as CanvasItem).visible = false
+		var col := VBoxContainer.new()
+		col.custom_minimum_size.x = scroll.size.x
+		var t := _menu_button(like, "  " + q)
+		t.disabled = true
+		t.focus_mode = Control.FOCUS_NONE
+		col.add_child(t)
+		var y := _menu_button(like, "  " + yes)
+		var o := _menu_button(like, "  " + no)
+		col.add_child(y)
+		col.add_child(o)
+		page.add_child(col)
+		o.grab_focus()
+		return [col]
+	var box := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.03, 0.03, 1.0)
+	sb.border_color = Color(1, 1, 1, 0.85)
+	sb.set_border_width_all(2)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	box.add_theme_stylebox_override("panel", sb)
+	var inner := VBoxContainer.new()
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(inner)
+	var t2 := _menu_button(like, q)
+	t2.disabled = true
+	t2.focus_mode = Control.FOCUS_NONE
+	t2.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inner.add_child(t2)
+	if v == "box":
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 40)
+		var y2 := _menu_button(like, yes)
+		var o2 := _menu_button(like, no)
+		hb.add_child(y2)
+		hb.add_child(o2)
+		inner.add_child(hb)
+	else:
+		var hint := _menu_button(like, pick("A: delete   B: keep", "A 删除   B 保留", "A 刪除   B 保留", "A: borrar   B: dejar", "A: borrar   B: dejar"))
+		hint.disabled = true
+		hint.focus_mode = Control.FOCUS_NONE
+		hint.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		inner.add_child(hint)
+	# Over the page's list, centred on it, drawn above the menu; a child of the page so the menu's theme reaches it.
+	box.top_level = true
+	box.z_index = 10
+	page.add_child(box)
+	# Modal: the list behind dims, and No takes the focus once the box is in the tree.
+	scroll.modulate.a = 0.35
+	if v == "box":
+		hb_no(box).grab_focus()
+	var k: Vector2 = scroll.get_global_transform().get_scale()
+	box.scale = k
+	box.reset_size()
+	box.global_position = _drawn(scroll).get_center() - box.get_combined_minimum_size() * k / 2.0
+	return [box]
+
+# A saved name's row on the Options page, as the page names it.
+func _name_row(helper, n: String) -> Button:
+	return helper._page.find_child("Name_" + n, true, false) as Button if helper._page else null

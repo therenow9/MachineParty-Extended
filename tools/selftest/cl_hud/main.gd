@@ -47,13 +47,17 @@ func _mod_ready(loader) -> void:
 func _run() -> void:
 	await get_tree().create_timer(1.0).timeout
 	for h in HANDLERS:
-		await _tags(h[0], h[1], h[2])
+		await _tags(h[0], h[1], h[2], 8)
+	# Extended moves Chisel Gauntlet's tags at 5-8 only: 3 and 4 columns, and the game's own at 4.
+	if mp8:
+		for count in [4, 6]:
+			await _tags(HANDLERS[0][0], HANDLERS[0][1], HANDLERS[0][2], count)
 	await _device_list()
 	finish()
 
-# Each handler laid out for 8 pads on a 1920x1080 canvas, as its minigame calls it.
-func _tags(label: String, handler_path: String, player_path: String) -> void:
-	say("step: %s tags" % label)
+# Each handler laid out for count pads on a 1920x1080 canvas, as its minigame calls it.
+func _tags(label: String, handler_path: String, player_path: String, count: int) -> void:
+	say("step: %s tags at %d" % [label, count])
 	var canvas := CanvasLayer.new()
 	get_tree().root.add_child(canvas)
 	var area := Control.new()
@@ -69,7 +73,7 @@ func _tags(label: String, handler_path: String, player_path: String) -> void:
 
 	var scene: PackedScene = load(player_path)
 	var players: Array = []
-	for i in 8:
+	for i in count:
 		var p: Node = scene.instantiate()
 		var pres: Node = (load(PRESENCE) as PackedScene).instantiate()
 		pres.network_name = NAMES[i]
@@ -83,16 +87,16 @@ func _tags(label: String, handler_path: String, player_path: String) -> void:
 	var typed := Array([], TYPE_OBJECT, StringName(players[0].get_class()), players[0].get_script())
 	typed.assign(players)
 	# No minigame latches the rules here and PlayerManager holds no seats, so Extended would read 1-4 and
-	# hand 8 pads to the game's 4-tile handlers. 8 seats play Extended's rules.
+	# hand 8 pads to the game's 4-tile handlers. 5-8 seats play Extended's rules, 1-4 the game's, as a match latches them.
 	var nm: Node = get_node_or_null("/root/NetworkManager")
 	if mp8:
-		nm.set("_mp8_rules_latch", 1)
+		nm.set("_mp8_rules_latch", 1 if count > 4 else 0)
 	handler.set_players(typed)
 	await frames(3)
 	if mp8:
 		nm.call("mp8_unlatch_room")
 
-	for i in 8:
+	for i in count:
 		var tile: Rect2 = handler.texture_rects[i].get_global_rect()
 		var tag: Label
 		if "overlay_templates" in handler:
@@ -111,8 +115,19 @@ func _tags(label: String, handler_path: String, player_path: String) -> void:
 			ok("%s seat 7's widest 7-letter name fits its tag untrimmed" % label, wide <= tag.size.x, [wide, tag.size.x])
 		if i == 7:
 			ok("%s seat 8's name is wider than its screen" % label, wide > tile.size.x, [wide, tile.size.x])
-		ok("%s P%d tag at the bottom" % [label, i + 1],
-			tag.vertical_alignment == VERTICAL_ALIGNMENT_BOTTOM and r.end.y > tile.end.y - 24.0, [tag.vertical_alignment, r.end.y, tile.end.y])
+		var size := tag.get_theme_font_size("font_size")
+		if mp8 and count > 4 and label == HANDLERS[0][0]:
+			# The cube fills the lower half of a 5-8 tile (renders at 6 and 8: its top 55-60% down), so the tag's
+			# one line ends in the top quarter, at two thirds of the game's size.
+			var line_end := r.position.y + tag.get_theme_font("font").get_height(size)
+			ok("%s P%d tag at the top, clear of the cube" % [label, i + 1],
+				tag.vertical_alignment == VERTICAL_ALIGNMENT_TOP and line_end < tile.position.y + tile.size.y * 0.25, [tag.vertical_alignment, line_end, tile])
+			ok("%s P%d tag at two thirds of the game's size" % [label, i + 1], absf(size - 0.66 * _game_tag_size(handler, players[i])) <= 0.5, [size, _game_tag_size(handler, players[i])])
+		else:
+			ok("%s P%d tag at the bottom" % [label, i + 1],
+				tag.vertical_alignment == VERTICAL_ALIGNMENT_BOTTOM and r.end.y > tile.end.y - 24.0, [tag.vertical_alignment, r.end.y, tile.end.y])
+			if label == HANDLERS[0][0]:
+				ok("%s P%d tag at the game's size" % [label, i + 1], size == _game_tag_size(handler, players[i]), [size, _game_tag_size(handler, players[i])])
 
 	handler.queue_free()
 	canvas.queue_free()
@@ -120,6 +135,19 @@ func _tags(label: String, handler_path: String, player_path: String) -> void:
 		p.player_presence.free()
 		p.queue_free()
 	await frames(3)
+
+# The tag's size in a fresh copy of its overlay scene, as the game draws it before any handler touches it.
+var _game_sizes: Dictionary = {}
+func _game_tag_size(handler: Node, player: Node) -> int:
+	var overlay: Node = handler.overlay_templates[player]
+	var tag: Node = overlay.name_label
+	var key := overlay.scene_file_path
+	if not _game_sizes.has(key):
+		var fresh: Node = (load(key) as PackedScene).instantiate()
+		get_tree().root.add_child(fresh)
+		_game_sizes[key] = (fresh.get_node(overlay.get_path_to(tag)) as Control).get_theme_font_size("font_size")
+		fresh.free()
+	return _game_sizes[key]
 
 # Headless no pad is connected, so the pad seats really are waiting on their pads and the keyboard seat is not.
 func _device_list() -> void:

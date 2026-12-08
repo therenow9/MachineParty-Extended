@@ -1,0 +1,1 @@
+{ "id": "cl_online_render", "name": "Couch lobby online render", "version": "0.0.1", "entry": "main.gd", "priority": 1000, "requires": [] }

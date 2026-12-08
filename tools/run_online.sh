@@ -7,9 +7,17 @@
 #
 #   tools/run_online.sh <roles> [--minigames=A,B|all] [--cap=S] [--limit=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>]
 #                       [--cast] [--window=<i> [--record=ddagrab:<file.mkv>|movie:<dir>/frame.png|movie:<file.avi>] [--extra=<mod dir>]]
+#                       [--restyle=<i>:<hat>,<glasses>,<suit>@<s>]... [--hold=S] [--all=<mod dir>[,...]]
 #
 #   <roles>      the peers, host first, comma-separated: ext (Machine Party: Extended, $MP_MP8_BUILD, plus the
-#                driver) or van (the driver alone: the game's own scripts and wire). E.g. ext,van or van,van,van
+#                driver) or van (the driver alone: the game's own scripts and wire). E.g. ext,van or van,van,van.
+#                cl and extcl are van and ext with mods/couch_lobby (Better Couch Lobby's online outfits)
+#   --restyle    peer I picks that outfit in the lobby, that many seconds after joining (the host: after the last
+#                peer joined, so every other peer joined on its first outfit). Checked: every
+#                peer with couch_lobby has it on peer I's player at the match's first load, every other peer the
+#                outfit peer I joined in (or the pick, if it joined after the pick and the host has couch_lobby,
+#                whose view the game's join data carries), and no peer sent an outfit to a peer without couch_lobby
+#   --hold       the host waits that many seconds more once everyone is seated, before it starts
 #   --minigames  the playlist, by Globals.MinigameIdentifier name, 1 round each; all = the custom-game list.
 #                The game picks their order at random
 #   --cap        end the run this many seconds into a minigame that hasn't ended (players who press at random
@@ -28,8 +36,10 @@
 #                <file>.wav) or movie (Movie Maker's PNGs and WAV at a fixed 60 fps; pack with tools/trailer_pack.sh).
 #                movie:<file.avi> is Movie Maker's MJPEG at 30 fps: lossy, but it keeps up with the other peers where
 #                PNGs at 60 slow the windowed peer until the room stalls (a still to look at, never a trailer take)
-#   --extra      a dev mod for the windowed peer alone (such as tools/selftest/mp8_render), with the environment
-#                the runner was given
+#   --all        mods for every peer, comma-separated: an online mod of the compatibility set (MachineParty+ sends
+#                its chat to every peer and errs on one without it)
+#   --extra      mods for the windowed peer alone, comma-separated (a dev mod such as tools/selftest/mp8_render,
+#                or one of the compatibility set), with the environment the runner was given
 #   MP_GAME_ARGS extra arguments for every peer's game, space-separated (Extended's dev switches, which only
 #                a -test build reads), as in run_selftest.sh
 #
@@ -68,7 +78,7 @@ game_running() {
 }
 
 roles_arg="${1:-}"
-[[ "$roles_arg" =~ ^(ext|van)(,(ext|van))+$ ]] || die "usage: $0 <roles: ext|van, host first, at least two> [--minigames=A,B|all] [--limit=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>]"
+[[ "$roles_arg" =~ ^(ext|van|cl|extcl)(,(ext|van|cl|extcl))+$ ]] || die "usage: $0 <roles: ext|van|cl|extcl, host first, at least two> [--minigames=A,B|all] [--limit=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>] [--restyle=<i>:<outfit>@<s>]..."
 shift
 IFS=, read -r -a roles <<< "$roles_arg"
 [ "${#roles[@]}" -le 8 ] || die "at most 8 peers, not ${#roles[@]}"
@@ -80,7 +90,10 @@ last=joined
 cast=""
 window=""
 take=""
-extra=""
+extra=()
+all=()
+declare -A restyle=()
+hold_extra=0
 for a in "$@"; do
   case "$a" in
     --minigames=*) minigames="${a#--minigames=}" ;;
@@ -91,7 +104,10 @@ for a in "$@"; do
     --cast) cast=1 ;;
     --window=*) window="${a#--window=}"; [[ "$window" =~ ^[0-7]$ ]] || die "--window: a peer index 0-7, not '$window'" ;;
     --record=ddagrab:*.mkv|--record=movie:*/frame.png|--record=movie:*.avi) take="${a#--record=}" ;;
-    --extra=*) extra="${a#--extra=}"; [ -f "$extra/mod.json" ] || die "--extra: not a mod folder: '$extra'" ;;
+    --hold=*) hold_extra="${a#--hold=}"; [[ "$hold_extra" =~ ^[0-9]+$ ]] || die "--hold: seconds, not '$hold_extra'" ;;
+    --restyle=*) r="${a#--restyle=}"; [[ "$r" =~ ^([0-7]):([a-z0-9_]*,[a-z0-9_]*,[a-z0-9_]+)@([0-9.]+)$ ]] || die "--restyle: <i>:<hat>,<glasses>,<suit>@<seconds>, not '$r'"; restyle[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}@${BASH_REMATCH[3]}" ;;
+    --all=*) IFS=, read -ra all <<< "${a#--all=}"; for e in "${all[@]}"; do [ -f "$e/mod.json" ] || die "--all: not a mod folder: '$e'"; done ;;
+    --extra=*) IFS=, read -ra extra <<< "${a#--extra=}"; for e in "${extra[@]}"; do [ -f "$e/mod.json" ] || die "--extra: not a mod folder: '$e'"; done ;;
     --record=*) die "--record: ddagrab:<file.mkv>, movie:<dir>/frame.png or movie:<file.avi>, not '${a#--record=}'" ;;
     *) die "unknown option: $a" ;;
   esac
@@ -99,7 +115,7 @@ done
 
 [ -z "$window" ] || [ "$window" -lt "${#roles[@]}" ] || die "--window=$window: there are only ${#roles[@]} peers"
 [ -z "$take" ] || [ -n "$window" ] || die "--record needs --window: only the windowed peer is recorded"
-[ -z "$extra" ] || [ -n "$window" ] || die "--extra needs --window: the mod goes to the windowed peer"
+[ ${#extra[@]} -eq 0 ] || [ -n "$window" ] || die "--extra needs --window: the mod goes to the windowed peer"
 rec_kind="${take%%:*}"
 rec_file="${take#*:}"
 if [ -n "$take" ]; then
@@ -163,7 +179,8 @@ want="$(grep -o '"patched_size": *[0-9]*' "$record" 2>/dev/null | grep -o '[0-9]
 have="$(stat -c %s "$GAME/Machine Party.pck")"
 [ -n "$want" ] && [ "$have" = "$want" ] || die "Machine Party.pck is $have bytes, the loader's record says ${want:-nothing}: the loader isn't in the pck. Rerun MachinePartyModLoader.exe."
 tag=""
-if [[ " ${roles[*]} " == *" ext "* ]]; then
+for i in "${!restyle[@]}"; do [ "$i" -lt "${#roles[@]}" ] && [[ "${roles[$i]}" == *cl ]] || die "--restyle=$i: peer $i needs a cl or extcl role"; done
+if [[ " ${roles[*]} " == *" ext"* ]]; then
   [ -n "$MP8" ] && [ -f "$MP8/mod.json" ] && [ -f "$MP8/mp8_support_overlay.zip" ] || die "ext peers: set MP_MP8_BUILD to a build (extended/dist/<build>/mp8_support)"
   tag="$(grep -o '"mod_tag": *"[^"]*"' "$MP8/BUILDINFO.json" | grep -o 'mp-extended-[0-9.]*')"
   [ -n "$tag" ] || die "no mod_tag in $MP8/BUILDINFO.json"
@@ -213,9 +230,13 @@ for i in "${!roles[@]}"; do
   fi
   # The user dir is fresh (remove_peers above): settings or a playlist saved by an earlier run would change this one.
   cp -r "$REPO/tools/selftest/net_peer" "$d/mods/" || die "could not install net_peer in $d"
-  [ "${roles[$i]}" = ext ] && { cp -r "$MP8" "$d/mods/$(basename "$MP8")" || die "could not install $MP8 in $d"; }
+  [[ "${roles[$i]}" == ext* ]] && { cp -r "$MP8" "$d/mods/$(basename "$MP8")" || die "could not install $MP8 in $d"; }
+  [[ "${roles[$i]}" == *cl ]] && { cp -r "$REPO/mods/couch_lobby" "$d/mods/" || die "could not install couch_lobby in $d"; }
   [ -n "$cast" ] && { cp -r "$REPO/mods/more_cosmetics" "$d/mods/" || die "could not install more_cosmetics in $d"; }
-  [ -n "$extra" ] && [ "$i" = "$window" ] && { cp -r "$extra" "$d/mods/" || die "could not install $extra in $d"; }
+  for e in "${all[@]}"; do cp -r "$e" "$d/mods/" || die "could not install $e in $d"; done
+  if [ "$i" = "$window" ]; then
+    for e in "${extra[@]}"; do cp -r "$e" "$d/mods/" || die "could not install $e in $d"; done
+  fi
 done
 echo "peers: ${roles[*]} (host first) in $PEERS; playlist: $minigames; ${tag:+tag $tag; }${cast:+cast; }${window:+windowed p$window; }${take:+recording $take; }logs: $out"
 
@@ -224,6 +245,7 @@ hold=0
 # A last joiner meant to be refused or seated as a spectator isn't waited for, but the lobby stays open
 # long enough for it to try.
 [ "$last" = joined ] || { seats=$((seats - 1)); hold=8; }
+hold=$((hold + hold_extra))
 read -r -a game_args <<< "${MP_GAME_ARGS:-}"
 [ ${#game_args[@]} -gt 0 ] && echo "game args: ${game_args[*]}"
 pids=()
@@ -239,6 +261,7 @@ for i in "${!roles[@]}"; do
   [ -n "$spoof" ] && [ "${roles[$i]}" = van ] && net="$net;spoof_tag=$spoof"
   [ -n "$cap" ] && net="$net;cap=$cap"
   [ -n "$cast" ] && net="$net;outfit=${outfits[$i]}"
+  [ -n "${restyle[$i]:-}" ] && net="$net;restyle=${restyle[$i]}"
   args=(--headless)
   if [ "$i" = "$window" ]; then
     args=()
@@ -341,25 +364,25 @@ if [ "${#joined[@]}" -ge 2 ]; then
   # Each peer changes its own copy of Firearm Factory's bench room (zz_mp8v_bench_room_rpc): every Extended peer
   # that joined logs the same, the host too: its own relay calls run inside a client's RPC.
   room="$(grep -ho '\[MP8\] Firearm Factory 8p: room for .*' "$out"/p*_stdout.txt | sort -u)"
-  all_ext=1; for i in "${joined[@]}"; do [ "${roles[$i]}" = ext ] || all_ext=0; done
+  all_ext=1; for i in "${joined[@]}"; do [[ "${roles[$i]}" == ext* ]] || all_ext=0; done
   if [ -z "$room" ] && [ "$all_ext" = 1 ] && [ "${#joined[@]}" -ge 5 ] && grep -q ' LOAD ManufactureGun ' "$out/p${h}_result.txt"; then
     fail "Firearm Factory at ${#joined[@]} Extended peers, but no peer logged its room"
   fi
   if [ -n "$room" ]; then
     for i in "${joined[@]}"; do
-      [ "${roles[$i]}" = ext ] || continue
+      [[ "${roles[$i]}" == ext* ]] || continue
       [ "$(grep -o '\[MP8\] Firearm Factory 8p: room for .*' "$out/p${i}_stdout.txt" | sort -u)" = "$room" ] && echo "PASS p$i changed its own Firearm Factory room" || fail "p$i did not change its Firearm Factory room as the others did: $room"
     done
   fi
   # net_peer's PROBE lines: each Extended peer's own copy of the minigame after its start, the host's included.
-  if [ "${roles[$h]}" = ext ]; then
+  if [[ "${roles[$h]}" == ext* ]]; then
     probe_h="$(grep -o ' PROBE .*' "$out/p${h}_result.txt")"
     # A release build prints nothing for a script error, so a host with no PROBE line fails rather than passing unread.
     if [ -z "$probe_h" ] && grep -qE ' LOAD (ManufactureGun|SpineBreaker) ' "$out/p${h}_result.txt"; then
       fail "the host loaded Firearm Factory or Spine Breaker but logged no PROBE"
     fi
     for i in "${joined[@]:1}"; do
-      [ "${roles[$i]}" = ext ] && [ -n "$probe_h" ] || continue
+      [[ "${roles[$i]}" == ext* ]] && [ -n "$probe_h" ] || continue
       [ "$(grep -o ' PROBE .*' "$out/p${i}_result.txt")" = "$probe_h" ] && echo "PASS p$i's minigame state matches the host's ($(echo "$probe_h" | grep -c PROBE) probes)" || fail "p$i's minigame state differs from the host's: $(grep -o ' PROBE .*' "$out/p${i}_result.txt" | tr '\n' '|') host: $(echo "$probe_h" | tr '\n' '|')"
     done
     # Spine Breaker's devices: each spot the host logs placing one at is where its own device stands.
@@ -369,6 +392,39 @@ if [ "${#joined[@]}" -ge 2 ]; then
     done < <(grep -o 'Spine Breaker: device [0-9]* placed at ([^)]*)' "$out/p${h}_stdout.txt" | grep -o '([^)]*)')
   fi
 fi
+
+# Better Couch Lobby's online outfits: who sent to whom, and what each peer's match wore.
+declare -A role_of=()
+for i in "${!roles[@]}"; do
+  me="$(grep -o ' ME [0-9]*' "$out/p${i}_result.txt" 2>/dev/null | head -1 | cut -d' ' -f3)"
+  [ -n "$me" ] && role_of[$me]="${roles[$i]}"
+done
+for i in "${!roles[@]}"; do
+  while read -r to; do
+    [ -n "$to" ] || continue
+    [[ "${role_of[$to]:-?}" == *cl ]] && echo "PASS p$i sent its outfit to $to (${role_of[$to]})" || fail "p$i sent its outfit to $to, a ${role_of[$to]:-unknown} peer without couch_lobby"
+  done < <(grep -o '\[CouchLobby\] outfit sent to [0-9]*' "$out/p${i}_stdout.txt" | grep -o '[0-9]*$')
+done
+for i in "${!restyle[@]}"; do
+  want="${restyle[$i]%@*}"
+  grep -q " RESTYLE $want ok=true" "$out/p${i}_result.txt" 2>/dev/null || { fail "p$i did not pick $want in the lobby: $(grep -o ' RESTYLE .*' "$out/p${i}_result.txt" 2>/dev/null)"; continue; }
+  id="$(grep -o ' ME [0-9]*' "$out/p${i}_result.txt" | head -1 | cut -d' ' -f3)"
+  # The picker's first lobby line after its pick lists who was in the room then (joins are 1.5 s apart).
+  at_pick="$(sed -n '/ RESTYLE /,$p' "$out/p${i}_result.txt" | grep ' OUTFITS lobby ' | head -1)"
+  for j in "${joined[@]}"; do
+    seen="$(grep -o ' OUTFITS match .*' "$out/p${j}_result.txt" | head -1 | tr ' ' '\n' | grep "^$id:" | cut -d: -f2)"
+    jid="$(grep -o ' ME [0-9]*' "$out/p${j}_result.txt" | head -1 | cut -d' ' -f3)"
+    if [[ "${roles[$j]}" == *cl ]]; then
+      [ "$seen" = "$want" ] && echo "PASS p$j's match has p$i's picked outfit ($want)" || fail "p$j's match has p$i as '${seen:-nothing}', not the picked $want"
+    elif [ "$i" != 0 ] && [[ "${roles[0]}" == *cl ]] && [ -n "$at_pick" ] && [ -n "$jid" ] && ! grep -q " $jid:" <<< "$at_pick"; then
+      # A peer without the mod that joins after a joiner's pick gets the host's view of the room in the game's own
+      # join data. The host picks only after the last join.
+      [ "$seen" = "$want" ] && echo "PASS p$j (${roles[$j]}), joining after the pick, has it from the host's join data ($want)" || fail "p$j (${roles[$j]}) joined after p$i's pick but has '${seen:-nothing}', not the host's $want"
+    else
+      [ -n "$seen" ] && [ "$seen" != "$want" ] && echo "PASS p$j (${roles[$j]}) keeps p$i's join outfit ($seen)" || fail "p$j (${roles[$j]}) has p$i as '${seen:-nothing}'; expected the join outfit"
+    fi
+  done
+done
 
 after="$(md5sum "$SAVES"/*.save "$SAVES"/*.json 2>/dev/null)"
 [ "$before" = "$after" ] || { fail "a save of the owner's changed:"; diff <(echo "$before") <(echo "$after"); }
