@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.2.6"
+const TAG := "mp-extended-1.3"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -238,7 +238,7 @@ func _mounted(log_text: String, nm: Node) -> void:
 		["host on 8 Player Support 0.9", "v2.1.2+mp8-0.9", [TAG, "mp8-0.9"]],
 		["host on Extended 1.0", "v2.1.2+mp8-1.0", [TAG, "mp8-1.0"]],
 		["host on Extended 1.1.2", "v2.1.2+mp-extended-1.1.2", [TAG, "mp-extended-1.1.2"]],
-		["host on a later Extended", "v2.1.2+mp-extended-1.3", [TAG, "mp-extended-1.3"]],
+		["host on a later Extended", "v2.1.2+mp-extended-1.4", [TAG, "mp-extended-1.4"]],
 	]
 	for d in dialogs:
 		nm.set("_mp8_host_version", d[1])
@@ -515,6 +515,9 @@ func _shared_rows(nm: Node) -> void:
 	_minigame_rows(nm)
 	_mixed_rows(nm)
 	_mixed_slice_rows(nm)
+	await _duck_countdown_rows(nm)
+	_smoke_seat_rows()
+	_duck_behind_rows()
 	_mixed_debris_rows(nm)
 	_mixed_spine_rows(nm)
 	_mixed_filter_rows(nm)
@@ -643,6 +646,103 @@ const HUNTER_SCRIPT := "res://minigames/duck_hunt/components/hunter_player/scrip
 const DUCK_LOCAL := "res://minigames/duck_hunt/scripts/duck_hunt_local_handler.gd"
 const DUCK_REVEAL := "res://minigames/duck_hunt/states/role_reveal_state.gd"
 
+const OVERLAY_SCENE := "res://modules/minigame/components/overlay/minigame_overlay.tscn"
+
+# Seat indexes along Smoke Break's bench, end to end; the two ends are the crate seats.
+const SMOKE_BENCH_ORDER := [4, 2, 6, 1, 0, 5, 7, 3]
+
+# Smoke Break's built-in layouts at 5-8: one per count, evenly spaced along the bench, crates at the
+# two ends only. The game's own seats are 1.80 m apart at their closest; 1.3 m keeps sitting feet apart.
+func _smoke_seat_rows() -> void:
+	say("step: Smoke Break's seat tables")
+	var consts: Dictionary = (load(SMOKE) as GDScript).get_script_constant_map()
+	var tables = consts.get("MP8_SEATS_BAKED")
+	var crates: Array = consts.get("MP8_CRATE_SEATS", [])
+	ok("Smoke Break: a seat table per count, 5 to 8", tables is Dictionary and [5, 6, 7, 8].all(func(n): return tables.has(n)), typeof(tables))
+	if not tables is Dictionary:
+		return
+	for n in [5, 6, 7, 8]:
+		var rows: Array = tables.get(n, [])
+		ok("Smoke Break at %d: %d seats" % [n, n], rows.size() == n, rows.size())
+		if rows.size() != n:
+			continue
+		var with_crate := range(n).filter(func(i): return rows[i][2] and rows[i][3] != null)
+		ok("Smoke Break at %d: crates under the crate seats %s only" % [n, crates], with_crate.size() == crates.size() and crates.all(func(i): return i in with_crate), with_crate)
+		var order: Array = SMOKE_BENCH_ORDER.filter(func(i): return i < n)
+		ok("Smoke Break at %d: the crate seats at the bench's two ends" % n, [order[0], order[-1]].all(func(i): return i in crates), order)
+		var gaps := []
+		for k in order.size() - 1:
+			gaps.append(snappedf((rows[order[k]][0] as Vector2).distance_to(rows[order[k + 1]][0]), 0.01))
+		ok("Smoke Break at %d: seats evenly spaced (widest gap within 6%% of the closest)" % n, gaps.max() <= gaps.min() * 1.06, gaps)
+		ok("Smoke Break at %d: no two neighbours closer than 1.3 m" % n, gaps.min() >= 1.3, gaps.min())
+
+# The wall behind the duck row (4.8 m back, measured in the arena) and the duck's standing capsule (0.7 m radius).
+const DUCK_ROW_WALL := 4.8
+const DUCK_RADIUS := 0.7
+
+func _duck_behind_rows() -> void:
+	say("step: Duck Hunt's spawns behind the game's")
+	var behind = (load(DUCK_HUNT) as GDScript).get_script_constant_map().get("MP8_DUCK_BEHIND")
+	ok("Duck Hunt: 4 extra spawns, each behind one of the game's 3", behind is Array and behind.size() == 4 and behind.all(func(r): return r is Array and r.size() == 2 and int(r[0]) in [0, 1, 2]), behind)
+	if not behind is Array or behind.size() != 4:
+		return
+	ok("Duck Hunt: the first extra stands behind the middle spawn", int(behind[0][0]) == 1, behind[0])
+	ok("Duck Hunt: every extra clear of the wall behind the row", behind.all(func(r): return float(r[1]) + DUCK_RADIUS <= DUCK_ROW_WALL - 0.2), behind)
+	# Depths behind one spawn, the spawn's own 0 included: no two ducks overlap
+	var tight := true
+	for i in 3:
+		var zs: Array = [0.0] + behind.filter(func(r): return int(r[0]) == i).map(func(r): return float(r[1]))
+		zs.sort()
+		for k in zs.size() - 1:
+			tight = tight and zs[k + 1] - zs[k] >= DUCK_RADIUS * 2.0 + 0.1
+	ok("Duck Hunt: ducks behind one spawn at least 1.5 m apart", tight, behind)
+
+# Duck Hunt's countdown in an Extended room, on the real overlay: every role sees the game's "GO!", stock
+# colour and size, no shake; only the lone round's "1" is replaced, in red. A build with the role shouts
+# FAILs the GO rows.
+func _duck_countdown_rows(nm: Node) -> void:
+	say("step: Duck Hunt's countdown")
+	_stage(nm, true)
+	var ps := load(OVERLAY_SCENE) as PackedScene
+	var s := _copy_script("Duck Hunt countdown stand-in", DUCK_HUNT, [])
+	ok("Duck Hunt countdown: the overlay scene loads", ps != null)
+	if ps == null or s == null:
+		return
+	var ov: Node = ps.instantiate()
+	add_child(ov)
+	var duck: Node = s.new()
+	add_child(duck)
+	duck.set("minigame_overlay", ov)
+	var label: Label = ov.get("countdown_label")
+	var white: Color = label.get_theme_color("font_color")
+	var size: int = label.get_theme_font_size("font_size")
+	var go: String = tr(tr("LOC_IM_GO"))
+	for c in [["normal", 8, ["P1", "P2"]], ["lone", 7, ["P1"]]]:
+		duck.set("mp8_total_players", c[1])
+		duck.set("mp8_hunter_names", c[2])
+		for hunter in [true, false]:
+			duck.set("is_hunter", hunter)
+			duck.call("_mp8_setup_countdown")
+			var tag := "%s round, %s" % [c[0], "hunter" if hunter else "duck"]
+			ov.call("set_countdown", "1")
+			var one: String = label.text
+			var one_col: Color = label.get_theme_color("font_color")
+			if c[0] == "lone":
+				ok("Duck Hunt countdown, %s: the 1 is a red warning" % tag, one != "1" and one_col == Color(1.0, 0.18, 0.18), [one, one_col])
+			else:
+				ok("Duck Hunt countdown, %s: the game's white 1" % tag, one == "1" and one_col == white, [one, one_col])
+			ov.call("set_countdown", "GO!")
+			await get_tree().process_frame
+			var shake = ov.get("_mp8_shake_tween")
+			ok("Duck Hunt countdown, %s: the game's GO, stock colour and size, no shake" % tag,
+				label.text == go and label.get_theme_color("font_color") == white
+				and label.get_theme_font_size("font_size") == size
+				and not (shake is Tween and (shake as Tween).is_valid()),
+				[label.text, go, label.get_theme_color("font_color"), label.get_theme_font_size("font_size"), size, shake])
+	duck.free()
+	ov.free()
+	nm.call("mp8_unlatch_room")
+
 # The mixed-room copies in Table Manners, Chisel and Duck Hunt: a mixed room runs the game's function, an Extended one
 # its own. Extended's path is called only where a stand-in returns early (an end flag, no players, inactive).
 func _mixed_slice_rows(nm: Node) -> void:
@@ -765,6 +865,43 @@ const JP_CUBE := "res://minigames/junk_platform/components/junk_cube_rigidbody/j
 const JP_PLAYER := "res://minigames/junk_platform/components/player/scripts/junk_platform_player.gd"
 const JP_HANDLER := "res://minigames/junk_platform/scripts/junk_handler.gd"
 
+# A still cube off every living player's deck goes back after the short time: a deck reaches its radius plus
+# half a cube from its spawn point, and a player who is out takes their deck with them.
+func _debris_living_deck_row() -> void:
+	if not _declares(JP_HANDLER, "_mp8_on_living_deck"):
+		ok("Debris living deck: _mp8_on_living_deck is declared", false)
+		return
+	var hs := _runtime_script("Debris living deck stand-in", "extends \"%s\"\nfunc _ready() -> void:\n\tpass\n" % JP_HANDLER)
+	if hs == null:
+		return
+	var h: Node = hs.new()
+	add_child(h)
+	h.set_physics_process(false)
+	var r: float = h.get("platform_radius")
+	var pts: Dictionary[int, Vector3] = {1: Vector3(0, 20, 0), 2: Vector3(30, 20, 0)}
+	h.set("spawn_points", pts)
+	var got := [
+		h.call("_mp8_on_living_deck", Vector3(r + 0.7, 0.5, 0)),
+		h.call("_mp8_on_living_deck", Vector3(30, 0.5, -(r + 0.7))),
+		h.call("_mp8_on_living_deck", Vector3(r + 0.8, 0.5, 0)),
+		h.call("_mp8_on_living_deck", Vector3(15, 0.5, 0))]
+	(h.get("spawn_points") as Dictionary).erase(2)
+	got.append(h.call("_mp8_on_living_deck", Vector3(30, 0.5, 0)))
+	ok("Debris living deck: on at the radius plus half a cube, off past it, between decks and on an out player's deck",
+		got == [true, true, false, false, false] and float(h.get("mp8_stranded_recycle_time")) < float(h.get("mp8_stuck_recycle_time")),
+		[r, got, h.get("mp8_stranded_recycle_time"), h.get("mp8_stuck_recycle_time")])
+	# Online, a cube is resent only once it has moved: 1 cm or 1 degree from its last send.
+	if h.has_method("_mp8_junk_unmoved"):
+		var a := Transform3D(Basis(), Vector3(3, 1, 2))
+		var moved := [h.call("_mp8_junk_unmoved", a, a.translated(Vector3(0.005, 0, 0))),
+			h.call("_mp8_junk_unmoved", a, a.translated(Vector3(0, 0.02, 0))),
+			h.call("_mp8_junk_unmoved", a, Transform3D(Basis(Vector3.UP, 0.01), a.origin)),
+			h.call("_mp8_junk_unmoved", a, Transform3D(Basis(Vector3.UP, 0.03), a.origin))]
+		ok("Debris cube sync: unmoved under 1 cm and 1 degree, moved past either", moved == [true, false, true, false], moved)
+	else:
+		ok("Debris cube sync: _mp8_junk_unmoved is declared", false)
+	h.free()
+
 # The mixed-room copies in Debris Platforms: a mixed room runs the game's function, an Extended one its own. Extended's
 # path is called only where a stand-in returns early (an end flag, a body that is no player, a path that resolves
 # to nothing, a hit player, the pause).
@@ -798,6 +935,8 @@ func _mixed_debris_rows(nm: Node) -> void:
 				h.free()
 		else:
 			ok("Debris junk frame, %s: the game's _physics_process is declared" % room, false)
+		if extended:
+			_debris_living_deck_row()
 		if not extended:
 			_copy_row("Debris spawns", JP, "_mp8_game_spawn_players()", false, "spawn_players")
 			_copy_row("Debris camera turn", JP, "_mp8_game_rotate_camera_rpc(_rotation: float)", false, "rotate_camera_rpc", [180.0])
@@ -2463,6 +2602,13 @@ func _text_checks() -> void:
 	burn.free()
 	_filter_rounds()
 	_table_catch_limit()
+	_inside_job_hunt_seconds()
+
+# Inside Job (1.3): the hunt's countdown, the game's 60 up to 4 players, 45 at 5-6, 30 at 7-8.
+func _inside_job_hunt_seconds() -> void:
+	var C: GDScript = load("res://minigames/knife_at_the_office/components/countdown_handler/countdown_handler.gd")
+	var got: Array = range(1, 9).map(func(k): return C.call("mp8_hunt_seconds", k, 60))
+	ok("Inside Job hunt seconds at 1-8 players", got == [60, 60, 60, 60, 45, 45, 30, 30], got)
 
 # Table Manners (0.21.0): a round that starts with 6 or more players catches two a glance, below it one.
 func _table_catch_limit() -> void:

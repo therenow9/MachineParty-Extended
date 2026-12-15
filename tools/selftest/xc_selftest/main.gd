@@ -397,8 +397,8 @@ func _stepper_static() -> void:
 	var S: GDScript = api._stepper_script
 	var consts: Dictionary = load(CONTROLS_PATH).get_script_constant_map()
 	var cases := [
-		["vanilla hats", VANILLA_HATS, c.HATS, true],
-		["live hats", consts.get("hats", []), c.HATS, true],
+		["vanilla hats", VANILLA_HATS, c.GAME_HATS + c.HATS, true],
+		["live hats", consts.get("hats", []), c.GAME_HATS + c.HATS, true],
 		["vanilla colors", VANILLA_COLORS, c.COLORS.keys(), false],
 		["overtime colors", OVERTIME_COLORS, c.COLORS.keys(), false],
 		["live colors", consts.get("suit_colors", []), c.COLORS.keys(), false],
@@ -409,7 +409,7 @@ func _stepper_static() -> void:
 		var ours: Array = k[2]
 		var is_hat: bool = k[3]
 		var unk: int = 0 if is_hat else -1
-		var unknown := "rubiks_cube" if is_hat else "mp8_x"
+		var unknown := "xc_no_such_hat" if is_hat else "mp8_x"
 		var ext: Array = S.extended(list, ours)
 		ok("%s: extended is the list then ours" % label, ext == list + ours, ext)
 		var bad := []
@@ -518,7 +518,8 @@ func _lobby() -> void:
 	stepper.set_process(true)
 	await frames(2)
 
-	var ext_hats: Array = S.extended(hats, c.HATS)
+	var ext_hats: Array = S.extended(hats, c.GAME_HATS + c.HATS)
+	ok("the lobby steps onto the Rubik's cube right after the game's hats", ext_hats[hats.size()] == "rubiks_cube" and a.bone_attachment_hat.has_node("rubiks_cube"), ext_hats)
 	seat.active_element = seat.hat_picker_element
 	for d in [1, -1]:
 		var seen := []
@@ -589,7 +590,8 @@ func _lobby() -> void:
 		await frames(1)
 		Input.action_release(right)
 		await frames(1)
-		ok("pad: right from hard_hat lands on ours", str(pa.get_assigned_hat()) == c.HATS[0], pa.get_assigned_hat())
+		var after: String = (c.GAME_HATS + c.HATS)[0]
+		ok("pad: right from hard_hat lands on %s" % after, str(pa.get_assigned_hat()) == after, pa.get_assigned_hat())
 	else:
 		ok("pad: %s action exists" % right, false)
 	if made:
@@ -650,8 +652,8 @@ func _online() -> void:
 		func(cn): return cn.callable.get_object() == picker))
 	ok("picker follows every item tile", buttons.size() == sel.customizations.size() and hooked.size() == buttons.size(), hooked)
 	var blocking: Array = picker.blocking_hats(sel)
-	ok("blocking hats: the Maska and ours", blocking.has("maska_helmet") and c.NO_GLASSES_HATS.all(func(h): return blocking.has(h))
-		and blocking.size() == 1 + c.NO_GLASSES_HATS.size(), blocking)
+	ok("blocking hats: the Maska, the Rubik's cube (the game's own answer) and ours", blocking.has("maska_helmet") and blocking.has("rubiks_cube")
+		and c.NO_GLASSES_HATS.all(func(h): return blocking.has(h)) and blocking.size() == 2 + c.NO_GLASSES_HATS.size(), blocking)
 
 	var v_hats: Array = sel.customizations.filter(func(id): return not "glasses" in id)
 	var v_glasses: Array = sel.customizations.filter(func(id): return "glasses" in id)
@@ -707,9 +709,10 @@ func _online() -> void:
 	for n in sel.ui_root.find_children("*", "", true, false):
 		if n.get_script() != null and n.get_script().resource_path == BRANCH_PATH and not n.is_suit_color_selection:
 			game_rects[str(n.assigned_cosmetic)] = n.get_parent().get_parent()
-	var order: Array = P.grid_order(sel.customizations, c.HATS, c.GLASSES)
-	var ours: int = c.HATS.size() + c.GLASSES.size()
-	var all_hats: int = sel.customizations.filter(func(id): return not "glasses" in id).size() + c.HATS.size()
+	var order: Array = P.grid_order(sel.customizations + c.GAME_HATS, c.HATS, c.GLASSES)
+	var ours: int = c.GAME_HATS.size() + c.HATS.size() + c.GLASSES.size()
+	var all_hats: int = sel.customizations.filter(func(id): return not "glasses" in id).size() + c.GAME_HATS.size() + c.HATS.size()
+	ok("the game's hats, then the Rubik's cube, then ours", order.find("rubiks_cube") == sel.customizations.filter(func(id): return not "glasses" in id).size(), order)
 	ok("grid order: hats, then glasses", order.slice(0, all_hats).all(func(id): return not "glasses" in id)
 		and order.slice(all_hats).all(func(id): return "glasses" in id) and order.size() == sel.customizations.size() + ours, order)
 	var tile := func(id): return game_rects[id] if game_rects.has(id) else ui.get_node_or_null("XcTile_" + id)

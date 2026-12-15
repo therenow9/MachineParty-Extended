@@ -133,7 +133,7 @@ func _load_names(dir: String, reg: Dictionary) -> void:
 	if _pencil == null:
 		_loader.note("couch_lobby: name_new.png failed to load; the saved names' pencil row shows no icon")
 	if not _names.load_from(NAMES_PATH):
-		_loader.note("couch_lobby: %s could not be read, or has repeats, entries that are not 1-%d letters A-Z, or more than %d; those are ignored, and the file is kept as %s.bad when the list next changes" % [NAMES_PATH, tags.MAX_LETTERS, tags.CAP, NAMES_PATH.get_file()])
+		_loader.note("couch_lobby: %s could not be read, or has repeats, entries that are not 1-%d letters A-Z with single spaces between words, or more than %d; those are ignored, and the file is kept as %s.bad when the list next changes" % [NAMES_PATH, tags.MAX_LETTERS, tags.CAP, NAMES_PATH.get_file()])
 	reg["names"] = _names
 
 func _on_controls(controls: Node) -> void:
@@ -280,14 +280,18 @@ func _attach_online_lobby(handler: Node) -> void:
 
 # The game's outfit lists (online_lobby.gd's game_lists and glasses) plus More Cosmetics': its glasses and the hats
 # that block them from its registry, its hats and suit colours from its catalog (the registry's api holds it).
+# Its GAME_HATS are game hats the lobby panel lacks but Customize offers with it; they go before its own.
 # "game" is false when the game's own lists are gone.
 static func online_lists(online: GDScript, picker: GDScript, extra: Dictionary) -> Dictionary:
 	var api = extra.get("api")
 	var cat = api.get("catalog") if api is Object else null
 	var consts: Dictionary = cat.get_script().get_script_constant_map() if cat is Object and cat.get_script() != null else {}
 	var colors = consts.get("COLORS")
+	var hats = consts.get("HATS")
+	if hats is Array and consts.get("GAME_HATS") is Array:
+		hats = consts["GAME_HATS"] + hats
 	var game: Array = online.game_lists()
-	var parts := {"hats": [game[0], consts.get("HATS")], "glasses": [online.GLASSES, extra.get("glasses")],
+	var parts := {"hats": [game[0], hats], "glasses": [online.GLASSES, extra.get("glasses")],
 		"suits": [game[1], colors.keys() if colors is Dictionary else null], "no_glasses_hats": [online.NO_GLASSES_HATS, extra.get("no_glasses_hats")]}
 	var out := {"ok": true, "game": not (game[0] as Array).is_empty() and not (game[1] as Array).is_empty()}
 	for key in parts:

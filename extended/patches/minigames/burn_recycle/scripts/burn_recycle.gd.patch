@@ -1019,10 +1019,10 @@ diff --git a/minigames/burn_recycle/scripts/burn_recycle.gd b/minigames/burn_rec
 +	_mp8_rounds_played += 1
 +	var out: Array = mp8_pick_victims(scores, slots, _mp8_wrong)
 +	dead_players.append_array(out)
-+	# The tied players' wrong sorts under the board: the numbers this pick used.
++	# The board again with the counts this pick used: online, the round end's board missed sorts still on
++	# their way to the host. With a tie, the tied players' wrong sorts under it.
 +	var tied: Array = mp8_tie_at_cut(scores, slots)
-+	if not tied.is_empty():
-+		_mp8_score_broadcast(tied)
++	_mp8_score_broadcast(tied)
 +	print("[MP8] The Filter: round %d, %d in, %d slots, out %s, scores %s, wrong %s, t=%d ms, frame %d" % [
 +		_mp8_rounds_played, scores.size(), slots, out, scores, _mp8_wrong, Time.get_ticks_msec(), Engine.get_process_frames()])
 +

@@ -69,7 +69,7 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
  	executing = false
  	reading = true
  
-@@ -76,6 +119,42 @@ func _on_execution_finished():
+@@ -76,16 +119,61 @@ func _on_execution_finished():
  
  func _on_player_acted(_network_id: int, seat_index: int):
  
@@ -85,10 +85,11 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
 +
 +		# [MP8] A glance that may catch two freezes each catch at its press and keeps watching: the shot
 +		# waits for a second catch or the glance's end (`_on_timer_timeout`). The game's pause makes later
-+		# presses do nothing; a bite already in flight still lands.
++		# presses do nothing; `mp8_caught` stops any bite from counting, so nobody finishes before the shot.
 +		if _mp8_caught.has(_network_id):
 +			return
 +		_mp8_caught.append(_network_id)
++		players[_network_id].mp8_caught = true
 +		if _mp8_limit > 1:
 +			players[_network_id].pause_eating_rpc.rpc()
 +		if _mp8_caught.size() < _mp8_limit:
@@ -106,13 +107,19 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
 +			reading = true
 +			timer.start(randf_range(min_read_time, max_read_time))
 +
-+# The game's _on_player_acted, for a mixed room.
++# The game's _on_player_acted, for the game's rules (1-4, or a mixed room). With every peer on Extended, the
++# catch also sets `mp8_caught`, so no later bite finishes the plate before the shot; a mixed room is untouched.
 +func _mp8_game_on_player_acted(_network_id: int, seat_index: int):
 +
  	if executing:
  		return
  
-@@ -86,6 +165,11 @@ func _on_player_acted(_network_id: int, seat_index: int):
+ 	if not reading:
++		if NetworkManager.mp8_room_all_extended():
++			players[_network_id].mp8_caught = true
+ 		executing = true
+ 		timer.stop()
+ 		shoot_player_rpc.rpc(seat_index)
  
  func _on_timer_timeout():
  
@@ -124,7 +131,7 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
  	if reading:
  
  		if randf() < fakeout_chance:
-@@ -99,6 +183,70 @@ func _on_timer_timeout():
+@@ -99,6 +187,70 @@ func _on_timer_timeout():
  
  	else:
  

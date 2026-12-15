@@ -22,6 +22,9 @@ const HATS := [
 	"xc_pharaoh_headdress",
 	"xc_turban",
 	"xc_royal_crown",
+	"xc_clown_afro",
+	"xc_santa_hat",
+	"xc_pirate_hat",
 ]
 const GLASSES := [
 	"xc_disguise_glasses",
@@ -33,7 +36,11 @@ const GLASSES := [
 	"xc_3d_glasses",
 	"xc_nightvision_glasses",
 	"xc_snow_glasses",
+	"xc_beat_glasses",
 ]
+# The game's own hats that none of its pickers offers. Every character, tile and
+# hat gib already holds their models by name, so peers without this mod see them.
+const GAME_HATS := ["rubiks_cube"]
 const NO_GLASSES_HATS := ["xc_diving_helmet", "xc_dragonborn_helmet"]
 # The cloth's mid-tone; suit_recolor.gd keeps the suit's own painted shading
 # around it. Picked from in-game renders: change one only with a new pick.

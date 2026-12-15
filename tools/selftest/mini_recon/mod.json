@@ -1,0 +1,1 @@
+{ "id": "mini_recon", "name": "Minigame recon", "version": "0.0.1", "entry": "main.gd", "priority": 1000, "requires": [] }

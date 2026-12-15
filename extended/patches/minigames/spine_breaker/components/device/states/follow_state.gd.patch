@@ -113,7 +113,7 @@ diff --git a/minigames/spine_breaker/components/device/states/follow_state.gd b/
  	var increase_ratio = elapsed / owner.speed_increase_duration
  	var elapsed_speed = increase_ratio * owner.speed_increase_over_time
  
-@@ -55,8 +146,192 @@ func update_physics(_delta: float) -> void :
+@@ -55,8 +146,220 @@ func update_physics(_delta: float) -> void :
  
  	update_proximity_check()
  
@@ -299,6 +299,34 @@ diff --git a/minigames/spine_breaker/components/device/states/follow_state.gd b/
 +	if closest != target:
 +		if closest_distance < target_distance:
 +			set_target(closest, false)
++			return
++
++	_mp8_retarget_nearer()
++
++# [MP8] The game picks a target at random and gives it up only for a player inside the 3 m proximity sphere,
++# so with more players someone nearer often stays just outside it. The host moves the chase to a player nearer
++# than the target by MP8_NEARER_M or more, skipping the same players the sphere's retarget skips.
++const MP8_NEARER_M: float = 3.0
++
++func _mp8_retarget_nearer() -> void :
++
++	if not multiplayer.is_server() or target == null or not is_instance_valid(target):
++		return
++	var gi = owner.game_instance
++	if gi == null:
++		return
++	var best = null
++	var best_d: float = owner.global_position.distance_to(target.global_position) - MP8_NEARER_M
++	for p in gi.active_players.values():
++		if p == target or not _mp8_can_take(p) or _mp8_in_grace(p) or not _mp8_can_target(p):
++			continue
++		var d: float = owner.global_position.distance_to(p.global_position)
++		if d <= best_d:
++			best_d = d
++			best = p
++	if best != null:
++		set_target(best, false)
++		_on_navigation_timer_timeout()
 +
 +# The game's update_proximity_check, for a mixed room.
 +func _mp8_game_update_proximity_check():
@@ -306,7 +334,7 @@ diff --git a/minigames/spine_breaker/components/device/states/follow_state.gd b/
  	var target_distance: float = INF
  
  	var closest = null
-@@ -78,6 +353,46 @@ func update_proximity_check():
+@@ -78,6 +381,46 @@ func update_proximity_check():
  		if closest_distance < target_distance:
  			set_target(closest, false)
  
@@ -353,7 +381,7 @@ diff --git a/minigames/spine_breaker/components/device/states/follow_state.gd b/
  func set_target(_target: SpineBreakerPlayer, new_target: bool):
  	target = _target
  
-@@ -101,6 +416,32 @@ func _on_navigation_timer_timeout():
+@@ -101,6 +444,32 @@ func _on_navigation_timer_timeout():
  
  func _on_player_attach_entered(body):
  

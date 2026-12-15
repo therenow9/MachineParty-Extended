@@ -19,7 +19,8 @@ extends Node
 #                                      logged once; MP8_CHISEL_NAMES=7 gives every tile a 7-letter name
 #   MP8_LOCALE=EN|ZHS|ZHT|ES|ES_ES     any mode: the game's language from the start (and again at snap's first shot)
 #   MP8_RENDER=text                    Duck Hunt (8 players): the online role reveal for one, two and two long names,
-#                                      and the shouts, in the game's EN, ZHS, ZHT, ES and ES_ES
+#                                      and the countdown's 1 and GO! in a normal and a lone round, in the game's EN, ZHS,
+#                                      ZHT, ES and ES_ES
 #   MP8_RENDER=refusal[:<wait s>]      alone (run_selftest.sh mp8_render --windowed --overtime=mp8): each refusal dialog on the main
 #                                      menu, then GameCube Controller Support's two toasts, in all five languages, then quits
 #   MP8_RENDER=title[:<wait s>]        alone, like refusal: the main menu without the splash, then each candidate of
@@ -180,10 +181,9 @@ func _process(delta: float) -> void:
 			_snap_t = 0.0
 			_busy = true
 			_snap.call_deferred()
-	# The shouts are forced after the real countdown, so it can't overwrite them.
+	# The countdowns are forced after the real one, so it can't overwrite them.
 	if _mode == "text" and is_instance_valid(_duck) and _duck.minigame_overlay != null \
-			and _duck.minigame_overlay.mp8_go_text != "" \
-			and _duck.minigame_overlay.countdown_label.text == _duck.minigame_overlay.mp8_go_text:
+			and _duck.minigame_overlay.countdown_label.text == tr(tr("LOC_IM_GO")):
 		_busy = true
 		_text.call_deferred()
 	if _mode == "refusal" and is_instance_valid(_dialog) and _dialog.is_inside_tree():
@@ -281,7 +281,7 @@ func _text() -> void:
 	for loc in ["EN", "ZHS", "ZHT", "ES", "ES_ES"]:
 		TranslationServer.set_locale(loc)
 		await _reveals(loc)
-		await _shouts(loc)
+		await _countdowns(loc)
 	TranslationServer.set_locale(locale)
 	_done = true
 	say("DONE")
@@ -302,27 +302,22 @@ func _reveals(loc: String) -> void:
 	_duck.ui_overlay.modulate.a = 0.0
 	_duck.role_canvas.visible = false
 
-func _shouts(loc: String) -> void:
+# Every role sees the same countdown: only the lone round's "1" is replaced.
+func _countdowns(loc: String) -> void:
 	var ov = _duck.minigame_overlay
 	var names: Array = _duck.mp8_hunter_names.duplicate()
 	var total: int = _duck.mp8_total_players
-	var hunter: bool = _duck.is_hunter
 	for c in [["normal", 8, 2], ["lone", 7, 1]]:
 		_duck.mp8_total_players = c[1]
 		_duck.mp8_hunter_names = names.slice(0, c[2])
-		for role in [true, false]:
-			_duck.is_hunter = role
-			_duck._mp8_setup_countdown()
-			if c[0] == "lone" and role:
-				ov.set_countdown("1")
-				await _wait(0.5)
-				await shot("one_lone_%s" % loc)
-			ov.set_countdown("GO!")
+		_duck._mp8_setup_countdown()
+		for token in ["1", "GO!"]:
+			ov.set_countdown(token)
 			await _wait(0.5)
-			await shot("go_%s_%s_%s" % [c[0], "hunter" if role else "duck", loc])
+			await shot("%s_%s_%s" % ["one" if token == "1" else "go", c[0], loc])
+			say("countdown %s %s %s: %s, colour %s" % [c[0], token, loc, ov.countdown_label.text, ov.countdown_label.get_theme_color("font_color")])
 	_duck.mp8_hunter_names = names
 	_duck.mp8_total_players = total
-	_duck.is_hunter = hunter
 	_duck._mp8_setup_countdown()
 	await _wait(1.5)
 

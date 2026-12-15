@@ -1,7 +1,7 @@
 diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scripts/duck_hunt.gd
 --- a/minigames/duck_hunt/scripts/duck_hunt.gd
 +++ b/minigames/duck_hunt/scripts/duck_hunt.gd
-@@ -45,8 +45,117 @@ var players: Array
+@@ -45,8 +45,102 @@ var players: Array
  var players_acknowledged: Array[int]
  var duck_player_count: int = 0
  var duck_players: Dictionary[int, DuckHuntDuckPlayer]
@@ -20,11 +20,13 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +# spread wide, they would catch every duck in a crossfire.
 +const MP8_HUNTER_SIDE_OFFSET: float = 2.0
 +
-+# Duck spawns are spread evenly within the span of the game's 3 points, never beyond it: further
-+# out lands off the map. Midpoints of neighbours would duplicate a point (-5 and +5 give the existing 0).
-+var _mp8_duck_span_set: bool = false
-+var _mp8_duck_span_min: float = 0.0
-+var _mp8_duck_span_max: float = 0.0
++# Extra duck spawns stand right behind the game's 3 (sorted by x: 0, 1, 2), away from the hunter:
++# [which, metres back]. Behind the middle one first (its pillar hides it from every hunter spot), then
++# the +x and -x ones, then a second row behind the middle. A wall runs 4.8 m behind the row and a
++# duck is 1.4 m wide, so two fit behind each.
++const MP8_DUCK_BEHIND: Array = [[1, 3.2], [2, 3.2], [0, 3.2], [1, 1.6]]
++var _mp8_game_duck_spawns: Array = []
++var _mp8_extra_duck_spawns: Array = []
 +
 +
 +# [MP8] Screenshot with the `mp8shot` argument; the file name carries the role (hunter/duck).
@@ -68,58 +70,41 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +	return base + Vector3(side * MP8_HUNTER_SIDE_OFFSET, 0.0, 0.0)
 +
 +
-+# [MP8] Adds duck spawns until there are enough, spaced evenly across the span of the game's
-+# 3 points (x in [-5, +5]), the only range known to be inside the arena. Ducks start closer
-+# together (2 apart with 6) but never off the map.
-+func _mp8_ensure_duck_spawns(needed: int) -> void :
++# [MP8] The spawns for `needed` ducks: the game's 3 as they are, then MP8_DUCK_BEHIND's in order.
++# The extra points are made once and kept, so a round with fewer ducks leaves the back ones empty.
++func _mp8_duck_spawns(needed: int) -> Array:
 +
 +	var container: Node3D = duck_player_spawn_positions
-+	var kids: Array = container.get_children()
-+	if kids.is_empty() or needed <= 0:
-+		return
-+
-+	# The game's span is read once: added points must not widen it round after round
-+	if not _mp8_duck_span_set:
-+		var xs: Array[float] = []
-+		for k in kids:
++	if _mp8_game_duck_spawns.is_empty():
++		for k in container.get_children():
 +			if k is Node3D:
-+				xs.append((k as Node3D).position.x)
-+		xs.sort()
-+		_mp8_duck_span_min = xs[0]
-+		_mp8_duck_span_max = xs[xs.size() - 1]
-+		_mp8_duck_span_set = true
++				_mp8_game_duck_spawns.append(k)
++		_mp8_game_duck_spawns.sort_custom(func(a, b): return a.position.x < b.position.x)
++	var game: Array = _mp8_game_duck_spawns
++	if game.is_empty() or needed <= game.size():
++		return game.slice(0, maxi(needed, 0))
 +
-+	if kids.size() >= needed:
-+		return
-+
-+	var template: Node3D = kids[0]
-+	while container.get_child_count() < needed:
-+		var dup: Node3D = template.duplicate()
-+		dup.name = "MP8DuckSpawn%d" % container.get_child_count()
++	var away: float = signf(game[0].global_position.z - hunter_player_spawn_position.global_position.z)
++	while _mp8_extra_duck_spawns.size() < mini(needed - game.size(), MP8_DUCK_BEHIND.size()):
++		var slot: Array = MP8_DUCK_BEHIND[_mp8_extra_duck_spawns.size()]
++		var base: Node3D = game[mini(slot[0], game.size() - 1)]
++		var dup: Node3D = base.duplicate()
++		dup.name = "MP8DuckSpawn%d" % (_mp8_extra_duck_spawns.size() + 1)
 +		container.add_child(dup)
-+
-+	# Respread all of them, the game's 3 included, across that span
-+	var all: Array = container.get_children()
-+	var n: int = all.size()
-+	for i in n:
-+		var node: Node3D = all[i]
-+		var t: float = 0.5 if n <= 1 else float(i) / float(n - 1)
-+		var pos: Vector3 = node.position
-+		pos.x = lerpf(_mp8_duck_span_min, _mp8_duck_span_max, t)
-+		node.position = pos
-+
-+	var final_xs: Array = []
-+	for k in all:
-+		final_xs.append(snappedf((k as Node3D).position.x, 0.01))
-+	print("[MP8] Duck spawns %d -> %d, span [%.1f, %.1f], x = %s" % [
-+		kids.size(), n, _mp8_duck_span_min, _mp8_duck_span_max, str(final_xs)
-+	])
++		dup.global_position = base.global_position + Vector3(0.0, 0.0, away * float(slot[1]))
++		_mp8_extra_duck_spawns.append(dup)
++		print("[MP8] Duck spawn %d: %.1f m behind the game's spawn at x %.1f, at %s" % [
++			game.size() + _mp8_extra_duck_spawns.size(), slot[1], base.position.x, dup.global_position.snapped(Vector3.ONE * 0.01)
++		])
++	if needed > game.size() + MP8_DUCK_BEHIND.size():
++		push_warning("[MP8] Duck Hunt: %d ducks, only %d spawns" % [needed, game.size() + MP8_DUCK_BEHIND.size()])
++	return game + _mp8_extra_duck_spawns.slice(0, needed - game.size())
 +
 +
  var spectate_duck_players: Array[DuckHuntDuckPlayer]
  var spectator_index: int = 0
  var spectate_player: DuckHuntDuckPlayer
-@@ -63,6 +172,28 @@ var player_scores: Dictionary[int, int]
+@@ -63,6 +157,28 @@ var player_scores: Dictionary[int, int]
  var player_count: int
  var hunter_name: String = ""
  
@@ -140,7 +125,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +# [MP8] A lone hunter round: two hunters expected but one (the last round of 7 players, where
 +# possible_hunters runs out 2/2/2/1, or the `mp8lone` switch). The same test as hunter_player.gd's
 +# _mp8_is_lone_hunter(), from data clients have (set_hunter_names_rpc), not the server-only
-+# hunter_players. The countdown's shouts use it, so every peer shows the same ones.
++# hunter_players. The countdown's red "1" uses it, so every peer shows the same one.
 +func _mp8_is_lone_round() -> bool :
 +	return mp8_hunter_names.size() == 1 and mp8_total_players >= MP8_TWO_HUNTERS_FROM
 +
@@ -148,7 +133,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  var last_spectate_camera_transform: Transform3D
  
  var local_duck_players: Dictionary[int, DuckHuntDuckPlayer]
-@@ -108,12 +239,14 @@ func process_local(_delta: float):
+@@ -108,12 +224,14 @@ func process_local(_delta: float):
  	if not GameManager.local_game:
  		return
  
@@ -164,7 +149,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  			duck_player_positions.append(duck_player.global_position)
  
  	if duck_player_positions.is_empty():
-@@ -132,6 +265,17 @@ func process_local(_delta: float):
+@@ -132,6 +250,17 @@ func process_local(_delta: float):
  		_delta * 64.0
  	)
  
@@ -182,7 +167,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  func process_online(_delta: float):
  
  	if GameManager.local_game:
-@@ -202,6 +346,151 @@ func all_players_loaded():
+@@ -202,6 +331,149 @@ func all_players_loaded():
  
  func spawn_players():
  
@@ -242,10 +227,8 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +	else:
 +		NetworkManager.mp8_rpc(self, &"mp8_set_ducks_ambient_light_rpc", [hunter_network_ids])
 +
-+	# [MP8] The game has 3 duck spawns; add enough first
-+	_mp8_ensure_duck_spawns(total_players - hunter_network_ids.size())
-+
-+	var spawn_positions = duck_player_spawn_positions.get_children()
++	# [MP8] The game has 3 duck spawns; the rest stand behind them
++	var spawn_positions = _mp8_duck_spawns(total_players - hunter_network_ids.size())
 +	spawn_positions.shuffle()
 +
 +
@@ -334,7 +317,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	await get_tree().create_timer(1, false).timeout
  
  	players_acknowledged.clear()
-@@ -292,6 +581,39 @@ func spawn_players():
+@@ -292,6 +564,39 @@ func spawn_players():
  
  	local_handler.setup(local_multiplayer_camera_viewport, hunter_player.local_viewport)
  
@@ -374,7 +357,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  func force_game_end():
  
  	player_scores_finalized.emit(player_scores)
-@@ -314,6 +636,37 @@ func fade_camera(set_to_backup: bool = false):
+@@ -314,6 +619,37 @@ func fade_camera(set_to_backup: bool = false):
  
  func check_game_end():
  
@@ -412,7 +395,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	if resetting:
  		return
  
-@@ -337,6 +690,13 @@ func check_game_end():
+@@ -337,6 +673,13 @@ func check_game_end():
  func set_hunter_name_rpc(_hunter_name: String):
  	hunter_name = _hunter_name
  
@@ -426,7 +409,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  @rpc("authority", "call_local", "reliable")
  func set_ducks_ambient_light_rpc(_hunter_id):
  	if multiplayer.get_unique_id() == _hunter_id:
-@@ -344,6 +704,16 @@ func set_ducks_ambient_light_rpc(_hunter_id):
+@@ -344,6 +687,16 @@ func set_ducks_ambient_light_rpc(_hunter_id):
  	else:
  		light_parent_ducks_only.visible = true
  
@@ -443,7 +426,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  @rpc("authority", "call_local", "reliable")
  func duck_player_added_rpc(_network_id):
  
-@@ -368,8 +738,79 @@ func set_hunter_rpc(_network_id):
+@@ -368,8 +721,65 @@ func set_hunter_rpc(_network_id):
  
  	acknowledge_role_rpc.rpc(multiplayer.get_unique_id())
  
@@ -467,8 +450,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +	acknowledge_role_rpc.rpc(multiplayer.get_unique_id())
 +
 +
-+# [MP8] Countdown text: "GO!" becomes a shout for the role (ducks RUN!, hunters HUNT!) and shakes;
-+# in the lone hunter round the shouts are stronger and the "1" becomes a red HUNTER GREATLY BUFFED.
++# [MP8] The lone hunter round's "1" becomes a red HUNTER GREATLY BUFFED; "GO!" stays the game's.
 +# Each peer renders this itself (the server broadcasts only "3"/"2"/"1"/"GO!"), so no RPC is needed,
 +# and the lone round is detected from set_hunter_names_rpc's names, not the server-only hunter_players.
 +func _mp8_setup_countdown() -> void :
@@ -476,22 +458,9 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +	if minigame_overlay == null:
 +		return
 +
-+	var lone: bool = _mp8_is_lone_round()
-+
-+	minigame_overlay.mp8_shake_on_go = true
-+
-+	if is_hunter and lone:
-+		minigame_overlay.mp8_go_text = NetworkManager.mp8_text("HUNT THEM ALL!", "尽情狩猎吧！", "盡情狩獵吧！", "¡CÁZALOS A TODOS!", "¡CÁZALAS A TODAS!")
-+	elif is_hunter:
-+		minigame_overlay.mp8_go_text = NetworkManager.mp8_text("HUNT!", "狩猎吧！", "狩獵吧！", "¡CAZA!", "¡A CAZAR!")
-+	elif lone:
-+		minigame_overlay.mp8_go_text = NetworkManager.mp8_text("RUN FOR YOUR LIFE!", "夺命狂奔吧！", "奪命狂奔吧！", "¡CORRE POR TU VIDA!", "¡CORRE POR TU VIDA!")
-+	else:
-+		minigame_overlay.mp8_go_text = NetworkManager.mp8_text("RUN!", "狂奔吧！", "狂奔吧！", "¡CORRE!", "¡A CORRER!")
-+
-+	# Only the lone hunter round replaces the "1"; other rounds keep the game's white "1"
++	# Reset each round, so other rounds keep the game's white "1"
 +	minigame_overlay.mp8_one_text = ""
-+	if lone:
++	if _mp8_is_lone_round():
 +		minigame_overlay.mp8_one_text = NetworkManager.mp8_text("HUNTER GREATLY BUFFED", "猎人已大幅增强", "獵人已大幅增強", "CAZADOR MUY MEJORADO", "CAZAPRESAS MUY MEJORADO")
 +
  @rpc("any_peer", "call_local", "reliable")
@@ -523,7 +492,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	if not multiplayer.is_server():
  		return
  
-@@ -418,6 +859,36 @@ func remove_spectate_player_rpc(_network_id: int) -> void :
+@@ -418,6 +828,36 @@ func remove_spectate_player_rpc(_network_id: int) -> void :
  @rpc("any_peer", "call_local", "reliable")
  func remove_player_rpc(_network_id: int):
  
@@ -560,7 +529,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	var player_instance = null
  	for p in players:
  		if p.player_presence.network_id == _network_id:
-@@ -441,6 +912,9 @@ func remove_player_rpc(_network_id: int):
+@@ -441,6 +881,9 @@ func remove_player_rpc(_network_id: int):
  
  
  func player_disconnected(_network_id: int):
@@ -570,7 +539,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	super.player_disconnected(_network_id)
  
  	if not multiplayer.is_server():
-@@ -450,6 +924,14 @@ func player_disconnected(_network_id: int):
+@@ -450,6 +893,14 @@ func player_disconnected(_network_id: int):
  
  	if multiplayer.is_server():
  		await get_tree().create_timer(1.0).timeout
@@ -585,7 +554,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  		check_game_end()
  
  func _on_duck_player_spectate(_network_id):
-@@ -493,6 +975,35 @@ func _on_finish_area_entered(body):
+@@ -493,6 +944,35 @@ func _on_finish_area_entered(body):
  
  func _on_player_finished(_network_id: int):
  
@@ -621,7 +590,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	if GameManager.local_game:
  		if local_duck_players.has(_network_id):
  			local_duck_players.erase(_network_id)
-@@ -510,6 +1021,35 @@ func _on_player_finished(_network_id: int):
+@@ -510,6 +990,35 @@ func _on_player_finished(_network_id: int):
  
  func _on_player_died(_network_id: int):
  
@@ -657,7 +626,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	if GameManager.local_game:
  		if local_duck_players.has(_network_id):
  			local_duck_players.erase(_network_id)
-@@ -526,6 +1066,42 @@ func _on_player_died(_network_id: int):
+@@ -526,6 +1035,42 @@ func _on_player_died(_network_id: int):
  
  	check_game_end()
  
@@ -700,7 +669,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  func _on_countdown_expired():
  	super._on_countdown_expired()
  
-@@ -534,3 +1110,85 @@ func _on_countdown_expired():
+@@ -534,3 +1079,85 @@ func _on_countdown_expired():
  func _on_unpaused():
  
  	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

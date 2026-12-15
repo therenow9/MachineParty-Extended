@@ -1259,6 +1259,7 @@ func _check_launch() -> void:
 	ok("every presence has its own suit colour", colors.size() == presences.size(), colors.keys())
 	ok("no glasses under a blocking hat", outfits.all(func(o): return o[1] == "none" or not _pools["no_glasses_hats"].has(o[0])), outfits)
 	ok("every presence wears its roll, Better Couch Lobby's hook included", presences.all(func(p): return _rolled.get(p.device_id) == p.customization), _rolled)
+	await _check_suits_worn(game.get("minigame"), presences)
 	var mg_name := minigame_name(_launch_id, Globals.MinigameIdentifier)
 	if _launch.get("fp", false):
 		await _fingerprint(game.get("minigame"), mg_name, presences.size())
@@ -1334,6 +1335,10 @@ func _check_omni_shadows(mg, mg_name: String, n: int) -> void:
 	var fog: Array = []
 	if mg_name == "KnifeAtTheOffice":
 		fog = mg.players.values().map(func(p): return p.fog_of_war.fog_of_war_light)
+		var want_s: int = 30 if n >= 7 else (45 if n >= 5 else 60)
+		var ch = mg.countdown_handler
+		ok("Inside Job at %d: the hunt's countdown %d s" % [n, want_s], ch.countdown_time == want_s and ch.time_remaining <= want_s and ch.time_remaining > 0,
+			[ch.countdown_time, ch.time_remaining])
 	var lights: Array = mg.find_children("*", "OmniLight3D", true, false)
 	# 1-4 players keep the game's lights: every omni light cube, every hand glow shadowed.
 	if n <= 4:
@@ -1768,9 +1773,12 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 	var on_mp8: bool = not _loader.has_mod("overtime") and _loader.has_mod("mp8_support")
 	var want_8p: bool = on_mp8 and MP8_PICKED_8P.has(mg_name)
 	if n <= 4:
+		if mg_name == "SpineBreaker":
+			_watch_spider_targets(mg, n)
 		if want_8p and mg_name == "EscalatorPit":
 			await _check_wrong_way_arms(mg, n, false)
 		if on_mp8 and mg_name == "JunkPlatform":
+			_watch_debris_drops(mg, n)
 			_check_debris_couch(mg, n)
 			await _check_debris_aim(mg, n)
 			await _check_debris_fade(mg, n)
@@ -1785,6 +1793,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			_check_table_peas(mg, n)
 			await _check_table_catches(mg, n)
 		if on_mp8 and mg_name == "SmokeBreak":
+			await _check_smoke_seats(mg, n)
 			await _check_smoke_toss(mg, n)
 		if on_mp8 and mg_name == "ManufactureGun":
 			await _check_bench_drop(mg)
@@ -1820,6 +1829,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			ok("Spine Breaker: the players are spawned", await _wait(func(): return mg.players.size() == n, 60.0), mg.players.size())
 			var devices: int = mg._mp8_devices.size()
 			ok("Spine Breaker: Overtime's %d devices at %d players" % [2 if n >= 6 else 1, n], devices == (2 if n >= 6 else 1), devices)
+			_watch_spider_targets(mg, n)
 			if on_mp8:
 				await _check_spider_look(mg, n)
 		"JunkPlatform":
@@ -1841,6 +1851,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 				mg.platforms.size() == want and markers == want and added == 0 and decks.size() == n and decks.values().max() == 1 and off_deck.is_empty(),
 				[mg.platforms.size(), markers, added, decks, off_deck])
 			if on_mp8:
+				_watch_debris_drops(mg, n)
 				_check_debris_couch(mg, n)
 				await _check_debris_aim(mg, n)
 				await _check_debris_fade(mg, n)
@@ -1857,6 +1868,8 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			var hunters: int = mg.hunter_players.size()
 			var ducks: int = mg.duck_players.size()
 			ok("Duck Hunt: Overtime's %d hunters" % (2 if n >= 6 else 1), hunters == (2 if n >= 6 else 1) and ducks == n - hunters, [hunters, ducks])
+			if on_mp8:
+				await _check_duck_spawns(mg, n)
 		"ManufactureGun":
 			ok("Firearm Factory: desks and items are out", await _wait(func(): return mg.workstations.size() == n and mg.items.size() > 0, 60.0), [mg.workstations.size(), mg.items.size()])
 			var desks: Node = mg.get_node("WorkstationSpawns")
@@ -1914,7 +1927,73 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			ok("Smoke Break: Overtime's %d seats" % n, mg.player_spawn_positions.size() == n
 				and trolley != null and trolley.rot_by_seat_index_array.size() == n, [mg.player_spawn_positions.size()])
 			if on_mp8:
+				await _check_smoke_seats(mg, n)
 				await _check_smoke_toss(mg, n)
+
+# Above 4 players: every seat evenly spaced along the bench (gaps from the seats' own positions, not the
+# table) and every player in its seat, and every name tag at 80% of the label scene's size. At 4: full size.
+const SMOKE_BENCH_ORDER := [4, 2, 6, 1, 0, 5, 7, 3]
+const NAME_LABEL_SCENE := "res://minigames/shared/components/player_name_label/player_name_label.tscn"
+func _check_smoke_seats(mg, n: int) -> void:
+	if not await _wait(func(): return mg.active_players.size() == n, 60.0):
+		ok("Smoke Break: the players are seated, to check seats and tags", false, mg.active_players.size())
+		return
+	var label: Node = (load(NAME_LABEL_SCENE) as PackedScene).instantiate()
+	var base: float = label.pixel_size
+	label.free()
+	var want: float = base * (0.8 if n > 4 else 1.0)
+	var sizes: Array = mg.active_players.map(func(p): return snappedf(p.player_name_label.pixel_size, 0.0001))
+	ok("Smoke Break at %d: every name tag at %d%% of the label's %.3f" % [n, 80 if n > 4 else 100, base],
+		sizes.all(func(v): return absf(v - want) < 0.0001), sizes)
+	if n <= 4:
+		return
+	var at: Array = mg.player_spawn_positions.map(func(m): return Vector2(m.global_position.x, m.global_position.z))
+	var order: Array = SMOKE_BENCH_ORDER.filter(func(i): return i < n)
+	var gaps := []
+	for k in order.size() - 1:
+		gaps.append(snappedf((at[order[k]] as Vector2).distance_to(at[order[k + 1]]), 0.01))
+	ok("Smoke Break at %d: seats evenly spaced, none closer than 1.3 m" % n, gaps.max() <= gaps.min() * 1.06 and gaps.min() >= 1.3, gaps)
+	var off := []
+	for i in n:
+		var p = mg.active_players[i]
+		var d: float = p.global_position.distance_to(mg.player_spawn_positions[p.active_player_seat_index].global_position)
+		if d > 0.05:
+			off.append([i, p.active_player_seat_index, snappedf(d, 0.01)])
+	ok("Smoke Break at %d: every player in its seat" % n, off.is_empty(), off)
+	var crates: Array = mg._mp8_crates.keys()
+	crates.sort()
+	ok("Smoke Break at %d: crates under seats 4 and 5 (indexes 3, 4), the bench's two ends" % n, crates == [3, 4], crates)
+
+# Every duck starts on one of the game's 3 spawns (x -5, 0, 5 on the row at z 104) or straight behind
+# one, away from the hunter, at 1.6 or 3.2 m, with no two in the same spot; the first extra behind the middle.
+const DUCK_GAME_XS := [-5.0, 0.0, 5.0]
+const DUCK_ROW_Z := 104.0
+const DUCK_BACK_DEPTHS := [0.0, 1.6, 3.2]
+func _check_duck_spawns(mg, n: int) -> void:
+	var want: int = n - mg.hunter_players.size()
+	if not await _wait(func(): return mg.duck_players.size() == want, 30.0):
+		ok("Duck Hunt at %d: the ducks are spawned, to check their spots" % n, false, mg.duck_players.size())
+		return
+	await _wait(func(): return false, 0.5)
+	var spots := []
+	var stray := []
+	for d in mg.duck_players.values():
+		var p: Vector3 = d.global_position
+		var gx: float = DUCK_GAME_XS.reduce(func(a, x): return x if absf(p.x - x) < absf(p.x - a) else a, DUCK_GAME_XS[0])
+		var dz: float = p.z - DUCK_ROW_Z
+		var depth: float = DUCK_BACK_DEPTHS.reduce(func(a, z): return z if absf(dz - z) < absf(dz - a) else a, 0.0)
+		if absf(p.x - gx) > 0.1 or absf(dz - depth) > 0.1:
+			stray.append(Vector2(p.x, p.z).snapped(Vector2.ONE * 0.01))
+		else:
+			spots.append([gx, depth])
+	ok("Duck Hunt at %d: every duck on a game spawn or straight behind one" % n, stray.is_empty(), stray)
+	var unique := {}
+	for s in spots:
+		unique[str(s)] = true
+	ok("Duck Hunt at %d: no two ducks on one spot" % n, unique.size() == spots.size(), spots)
+	if want > 3:
+		ok("Duck Hunt at %d: the game's 3 spawns all used, the first extra behind the middle one" % n,
+			[-5.0, 0.0, 5.0].all(func(x): return spots.has([x, 0.0])) and spots.has([0.0, 3.2]), spots)
 
 # Every seat's finished cigarette plays a toss look; seats 5-8 the look of the original seat
 # nearest them, worked out here from the seats' positions, not from the code's own pick.
@@ -2129,12 +2208,17 @@ func _check_table_catches(mg, n: int) -> void:
 			await _table_across_catch(mg, [4, 1])
 		await _table_double_late(mg)
 	else:
+		# At 4 the game's own catch: the race was the game's too, and Extended fixes it in an all-Extended room.
+		if n == 5 or n == 4:
+			await _table_ready_up_bite(mg, 0)
+		if n == 4:
+			await _table_catching_last_bite(mg)
 		await _table_instant_catch(mg, [2] if n == 5 else [])
 
 func _table_single_catch(mg, prefer: Array) -> void:
 	var w := {}
 	_table_watch(mg, prefer, w)
-	var g: Dictionary = await _table_glance(mg, 1.0, 1, true, prefer)
+	var g: Dictionary = await _table_glance(mg, 1.0, 1, true, prefer, true)
 	if not g["ok"]:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for one catch", false, g)
@@ -2146,6 +2230,7 @@ func _table_single_catch(mg, prefer: Array) -> void:
 	var after: float = (deaths[0][1] - g["t0"]) / 1000.0 if deaths.size() > 0 else -1.0
 	ok("Table Manners: the one catch is shot alone when the glance ends (%.2f s after the press; the game's instant shot is 2.0 s)" % after,
 		deaths.map(func(d): return d[0]) == g["ids"] and after > 2.6 and after < 3.6, [deaths, g["ids"]])
+	_table_shot_not_finished(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
 	var b: Array = w["bangs"]
 	ok("Table Manners: the lone shot at seat %d, a borrowed aim, passes within %.2f m of that player's head" % [prefer[0], TABLE_AIM_MISS],
 		g["seats"] == prefer and b.size() == 1 and b[0]["miss"] < TABLE_AIM_MISS, [g["seats"], b])
@@ -2250,7 +2335,7 @@ func _table_instant_catch(mg, prefer: Array = []) -> void:
 	var w := {}
 	if not prefer.is_empty():
 		_table_watch(mg, prefer, w)
-	var g: Dictionary = await _table_glance(mg, 3.0, 2, false, prefer)
+	var g: Dictionary = await _table_glance(mg, 3.0, 2, false, prefer, not prefer.is_empty())
 	if not g["ok"]:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for the game's catch", false, g)
@@ -2261,6 +2346,7 @@ func _table_instant_catch(mg, prefer: Array = []) -> void:
 		g["exec1"] and deaths.map(func(d): return d[0]) == g["ids"].slice(0, 1), [g, deaths])
 	if prefer.is_empty():
 		return
+	_table_shot_not_finished(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
 	var b: Array = w["bangs"]
 	ok("Table Manners: at seat %d, the game's own aim moved down the table, the shot within %.2f m of its head, no head within %.2f m of the muzzle" % [prefer[0], TABLE_AIM_MISS, TABLE_GUN_CLEAR],
 		g["seats"].slice(0, 1) == prefer and b.size() == 1 and b[0]["miss"] < TABLE_AIM_MISS and b[0]["clear"] > TABLE_GUN_CLEAR, [g["seats"], b])
@@ -2268,7 +2354,7 @@ func _table_instant_catch(mg, prefer: Array = []) -> void:
 # Forces a glance of `seconds` from the coach's reading, then presses for `presses` players still eating, all
 # in that one frame, so no bot slips in between. `hold` keeps every other player still for the glance, as the
 # coach's pause does. Returns the pressers in order and what the first press left.
-func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array = []) -> Dictionary:
+func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array = [], last_bite: bool = false) -> Dictionary:
 	var h = mg.coach_handler
 	var out := {"ok": false}
 	if not await _wait(_table_glance_ready.bind(mg, presses, prefer), 30.0):
@@ -2295,7 +2381,11 @@ func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array =
 	out["t0"] = Time.get_ticks_msec()
 	out["ids"] = who.map(func(p): return p.player_presence.network_id)
 	for i in who.size():
-		who[i].try_fork_plate_rpc.rpc()
+		if i == 0 and last_bite:
+			_table_set_last_bite(who[0])
+			who[0].try_fork_in_mouth_rpc.rpc()
+		else:
+			who[i].try_fork_plate_rpc.rpc()
 		if i == 0:
 			out["exec1"] = h.executing
 			out["reading1"] = h.reading
@@ -2304,6 +2394,41 @@ func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array =
 			out["paused2"] = who[1].is_player_being_executed
 	out["ok"] = true
 	return out
+
+# Table Manners in a room where every player runs Extended: once the coach catches a player no bite of theirs
+# counts, so the shot always kills. At 5 nobody is frozen at the catch: the caught player presses the plate's last bite during the
+# coach's 2 s ready-up, and the shot must still leave them dead, not finished.
+func _table_ready_up_bite(mg, seat: int) -> void:
+	var g: Dictionary = await _table_glance(mg, 3.0, 1, true, [seat])
+	if not g["ok"]:
+		ok("Table Manners at %d: a glance to force for a bite during the ready-up" % mg.player_characters.size(), false, g)
+		return
+	var p = mg.player_characters.get(g["ids"][0])
+	await get_tree().create_timer(0.9).timeout
+	if is_instance_valid(p):
+		_table_set_last_bite(p)
+		p.try_fork_in_mouth_rpc.rpc()
+	await _table_deaths(mg, 1, 4.0)
+	_table_shot_not_finished(mg, g["ids"][0], "a bite pressed 0.9 s into the ready-up was the plate's last")
+
+# The game's catch with no aim rows (the game's seats): the catching bite empties the plate.
+func _table_catching_last_bite(mg) -> void:
+	var g: Dictionary = await _table_glance(mg, 3.0, 1, false, [], true)
+	if not g["ok"]:
+		ok("Table Manners at %d: a glance to force for a catching last bite" % mg.player_characters.size(), false, g)
+		return
+	await _table_deaths(mg, 1, 4.0)
+	_table_shot_not_finished(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
+
+# The next bite empties the plate: a fork's worth short of all of it eaten.
+func _table_set_last_bite(p) -> void:
+	p.num_of_peas_on_fork = 5
+	p.num_of_peas_eaten = p.total_num_of_peas - 5
+
+func _table_shot_not_finished(mg, nid: int, what: String) -> void:
+	var p = mg.player_characters.get(nid)
+	var state: Array = [is_instance_valid(p) and p.is_dead, is_instance_valid(p) and p.is_finished, mg.finished_players.has(nid)]
+	ok("Table Manners at %d: %s; shot dead, not finished" % [mg.player_characters.size(), what], state == [true, false, false], ["dead, finished, in finished_players", state])
 
 # The coach reading with time left, and enough players free to press: after a shot they thaw over about 1.7 s.
 func _table_glance_ready(mg, presses: int, prefer: Array = []) -> bool:
@@ -3141,6 +3266,162 @@ func _filter_shot(tag: String) -> void:
 # The Filter's rounds, over a whole match: run unattended (auto=2) to see one. Each round's pick is read
 # right after the game makes it, on the server, before the crushes zero the victims' counts: above 4 players
 # mp8_elim_slots says how many go out; at 4 or fewer one, as the game. Fewer out only on a tie at the cut.
+# How long a chasing spider keeps its target while another player it could take is at least 3 m nearer. The
+# game drops a target only for a player inside its 3 m proximity sphere. At 5-8, a build with the follow
+# state's _mp8_retarget_nearer switches at that margin, so there it is a row, counting only the players that
+# retarget may take (not chased by another device, not in throw grace). Sampled every 0.25 s on the server.
+func _watch_spider_targets(mg, n: int) -> void:
+	var devs: Array = mg.get("_mp8_devices") if mg.get("_mp8_devices") is Array and not mg.get("_mp8_devices").is_empty() else [mg.device]
+	var st := {"chase": 0.0, "held": 0.0, "run": {}, "longest": 0.0, "worst_gap": 0.0}
+	const STEP := 0.25
+	const MARGIN := 3.1
+	var fs = devs[0].state_machine.get_node_or_null("Follow") if not devs.is_empty() and is_instance_valid(devs[0]) else null
+	var fixed: bool = n > 4 and fs != null and fs.has_method("_mp8_retarget_nearer")
+	while is_instance_valid(mg) and mg.is_inside_tree() and not mg.active_players.is_empty():
+		await get_tree().create_timer(STEP).timeout
+		if not is_instance_valid(mg) or not mg.is_inside_tree():
+			break
+		for d in devs:
+			if not is_instance_valid(d):
+				continue
+			var cur = d.state_machine.current_state
+			var t = cur.get("target") if cur != null and String(cur.name) == "Follow" else null
+			if not (t is SpineBreakerPlayer) or not is_instance_valid(t) or not t.active:
+				st["run"][d] = 0.0
+				continue
+			var dt: float = d.global_position.distance_to(t.global_position)
+			var dn: float = INF
+			for p in mg.active_players.values():
+				if not is_instance_valid(p) or p == t or not p.active or p.has_spine_breaker:
+					continue
+				if fixed and (mg.mp8_is_claimed_by_other(p, d) or mg.mp8_in_throw_grace(p, d)):
+					continue
+				dn = minf(dn, d.global_position.distance_to(p.global_position))
+			st["chase"] += STEP
+			if dn + MARGIN < dt:
+				st["held"] += STEP
+				st["run"][d] = st["run"].get(d, 0.0) + STEP
+				st["longest"] = maxf(st["longest"], st["run"][d])
+				st["worst_gap"] = maxf(st["worst_gap"], dt - dn)
+			else:
+				st["run"][d] = 0.0
+	say("NOTE Spider targets at %d: chasing %.1f s in all; %.1f s of it (%.0f%%) with another player 3 m or more nearer than the target; the longest such stretch %.1f s; the target up to %.1f m farther than the nearest" % [
+		n, st["chase"], st["held"], 100.0 * st["held"] / maxf(st["chase"], 0.001), st["longest"], st["worst_gap"]])
+	if fixed and st["chase"] == 0.0:
+		say("NOTE Spine Breaker at %d: no chase sampled before the minigame left (a layout lane); the retarget row needs full rounds" % n)
+	elif fixed:
+		ok("Spine Breaker at %d: the spider leaves its target for a takeable player 3 m nearer within one sample" % n,
+			st["chase"] > 0.0 and st["longest"] <= STEP, [st["chase"], st["longest"]])
+
+# A measurement, no row: at each drop tick, how many drop points got a cube. The pool is 40 and a cube comes
+# back only through the catcher or Extended's still backstop, so with every cube out a tick drops only what
+# came back: to the first points in spawn_points' order, or from mp8_feed_start's deck on where the handler
+# rotates it. Which points those were is that rule, not a reading. Connected after the handler's own timeout.
+func _watch_debris_drops(mg, n: int) -> void:
+	var h = mg.get("junk_handler")
+	if h == null or h.timer == null:
+		say("NOTE Debris drops: no junk handler")
+		return
+	var st := {"was": {}, "ticks": 0, "short": 0, "worst": 0, "last": {}, "gap": {}, "t0": Time.get_ticks_msec()}
+	var sample := func():
+		var was := {}
+		for k in h.junk_instances:
+			var c = h.junk_instances[k]
+			was[k] = is_instance_valid(c) and c.active
+		st["was"] = was
+	h.timer.timeout.connect(func():
+		var now: int = Time.get_ticks_msec()
+		var got: int = 0
+		for k in h.junk_instances:
+			var c = h.junk_instances[k]
+			if is_instance_valid(c) and c.active and not st["was"].get(k, false):
+				got += 1
+		var ids: Array = h.spawn_points.keys()
+		var fs = h.get("mp8_feed_start")
+		if fs != null and int(fs) > 0 and not ids.is_empty():
+			var s0: int = (int(fs) - 1) % ids.size()
+			ids = ids.slice(s0) + ids.slice(0, s0)
+		var fed: Array = ids.slice(0, got)
+		for nid in ids:
+			if fed.has(nid):
+				if st["last"].has(nid):
+					st["gap"][nid] = maxf(st["gap"].get(nid, 0.0), (now - st["last"][nid]) / 1000.0)
+				st["last"][nid] = now
+		st["ticks"] += 1
+		var short: int = maxi(0, ids.size() - got)
+		if short > 0:
+			st["short"] += 1
+			st["worst"] = maxi(st["worst"], short)
+		say("NOTE Debris drops at %d, t=%.1f s: %d points, %d dropped, %d without; made %d of %d, %d back in the pool" % [
+			n, (now - st["t0"]) / 1000.0, ids.size(), got, short, h.counter, h.max_junk, h.caught_junk.size()])
+		sample.call())
+	sample.call()
+	# Online at 5-8 the host resends a cube only once it moves; per physics frame, how far each cube resting
+	# over the last 0.5 s (under 1 cm) moved and turned since the frame before, and how many cubes the host sent.
+	# The send rule at three thresholds (moved m, turned rad), each with its own last-sent transforms; 0.5 s refresh.
+	var rules := [[0.001, 0.002], [0.005, 0.0087], [0.01, 0.0175]]
+	var js := {"prev": {}, "ref": {}, "ref_at": 0, "frames": 0, "active": 0, "sent": 0, "rest_d": [], "rest_a": [],
+		"rule_last": [{}, {}, {}], "rule_ms": [{}, {}, {}], "rule_sent": [0, 0, 0]}
+	var jitter := func():
+		if not is_instance_valid(h) or not h.active:
+			return
+		var now: int = Time.get_ticks_msec()
+		var renew: bool = now >= js["ref_at"]
+		js["frames"] += 1
+		var last_sent = h.get("mp8_junk_last_sent")
+		if last_sent != null:
+			js["sent"] += int(last_sent)
+		for k in h.junk_instances:
+			var c = h.junk_instances[k]
+			if not (is_instance_valid(c) and c.active):
+				js["prev"].erase(k)
+				js["ref"].erase(k)
+				for r in rules.size():
+					js["rule_last"][r].erase(k)
+				continue
+			js["active"] += 1
+			var t: Transform3D = c.global_transform
+			for r in rules.size():
+				var lt: Dictionary = js["rule_last"][r]
+				var lm: Dictionary = js["rule_ms"][r]
+				if lt.has(k) and now - lm[k] < 500 and t.origin.distance_to(lt[k].origin) < rules[r][0] \
+						and t.basis.get_rotation_quaternion().angle_to(lt[k].basis.get_rotation_quaternion()) < rules[r][1]:
+					continue
+				lt[k] = t
+				lm[k] = now
+				js["rule_sent"][r] += 1
+			if c.held_by == null and c.visible and js["prev"].has(k) and js["ref"].has(k) and t.origin.distance_to(js["ref"][k]) < 0.01:
+				var pt: Transform3D = js["prev"][k]
+				js["rest_d"].append(t.origin.distance_to(pt.origin))
+				js["rest_a"].append(t.basis.get_rotation_quaternion().angle_to(pt.basis.get_rotation_quaternion()))
+			js["prev"][k] = t
+			if renew or not js["ref"].has(k):
+				js["ref"][k] = t.origin
+		if renew:
+			js["ref_at"] = now + 500
+	get_tree().physics_frame.connect(jitter)
+	await _wait(func(): return not is_instance_valid(mg) or not mg.is_inside_tree() or not h.active and st["ticks"] > 0, 600.0)
+	get_tree().physics_frame.disconnect(jitter)
+	var pct := func(a: Array, q: float) -> float:
+		if a.is_empty():
+			return 0.0
+		var b := a.duplicate()
+		b.sort()
+		return b[mini(b.size() - 1, int(q * b.size()))]
+	say("NOTE Debris cube sends at %d by rule (moved m, turned rad), of %d active cube-frames: %s" % [n, js["active"],
+		", ".join(range(rules.size()).map(func(r): return "%s %d" % [str(rules[r]), js["rule_sent"][r]]))])
+	say("NOTE Debris cube motion at %d: %d frames, %d active cube-frames, %s sent; resting cube-frames %d, per frame moved p50 %.5f p99 %.5f max %.5f m, turned p50 %.5f p99 %.5f max %.5f rad" % [
+		n, js["frames"], js["active"], str(js["sent"]), js["rest_d"].size(),
+		pct.call(js["rest_d"], 0.5), pct.call(js["rest_d"], 0.99), pct.call(js["rest_d"], 1.0),
+		pct.call(js["rest_a"], 0.5), pct.call(js["rest_a"], 0.99), pct.call(js["rest_a"], 1.0)])
+	var end: int = Time.get_ticks_msec()
+	for nid in st["last"]:
+		if h.spawn_points.has(nid):
+			st["gap"][nid] = maxf(st["gap"].get(nid, 0.0), (end - st["last"][nid]) / 1000.0)
+	var gaps: Array = st["gap"].values()
+	say("NOTE Debris drops at %d, summary: %d ticks, %d with points left out (at most %d at once); the longest wait between drops at one point %.1f s" % [
+		n, st["ticks"], st["short"], st["worst"], gaps.max() if not gaps.is_empty() else 0.0])
+
 func _watch_filter_rounds(mg, n: int) -> void:
 	if mg.get("_mp8_rounds_played") == null:
 		say("NOTE The Filter: no _mp8_rounds_played in this build; the round checks skipped")
@@ -3148,6 +3429,57 @@ func _watch_filter_rounds(mg, n: int) -> void:
 	var rounds: Array = []
 	mg.player_item_queues_cleared.connect(_on_filter_pick.bind(mg, n, rounds))
 	mg.player_scores_finalized.connect(_on_filter_scores.bind(n, rounds))
+	if n > 4:
+		_unawaited("The Filter board blanked after each round's end", _blank_filter_board.bind(mg))
+
+# Each presence's suit colour, as the lobby gave it, on its model in the minigame: the game's own texture for
+# the game's colours, More Cosmetics' recolour for its own (the assigner paints a name it doesn't know blue).
+func _check_suits_worn(mg, presences: Array) -> void:
+	var models := func() -> Array:
+		return [] if not is_instance_valid(mg) else mg.find_children("*", "", true, false).filter(func(c):
+			return c.get("customization_assigner") is CustomizationAssigner and c.get("player_presence") != null)
+	await _wait(func(): return models.call().size() >= presences.size(), 60.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var api = _loader.registry("more_cosmetics").get("api")
+	var ours: Dictionary = api.catalog.COLORS if api != null else {}
+	var wrong: Array = []
+	var worn := {}
+	for m in models.call():
+		var a: CustomizationAssigner = m.customization_assigner
+		var want: String = str(m.player_presence.customization[2])
+		var tex = a.character_material.albedo_texture if a.character_material != null else null
+		var good: bool = a.assigned_suit_color == want and tex != null
+		# Duck Hunt's hunter assigns no suit: its colour is only on its first-person hands' override.
+		if m.has_method("initialize_hunter_rpc"):
+			var hm = m.hand_meshes[0] if not m.hand_meshes.is_empty() else null
+			var mat = hm.get_surface_override_material(0) if hm != null else null
+			tex = mat.albedo_texture if mat != null else null
+			good = tex != null
+		if good and ours.has(want):
+			good = tex != a.suit_texture_blue and tex != a.suit_texture_cutoff_blue
+		elif good:
+			good = tex == a.get_suit_texture(want)
+		worn[m.player_presence.network_id] = true
+		if not good:
+			wrong.append([m.player_presence.network_name, want, a.assigned_suit_color, tex.resource_path if tex != null else null])
+	var missing: Array = presences.filter(func(p): return not worn.has(p.network_id)).map(func(p): return p.network_name)
+	ok("every presence's suit colour on its model in the minigame, ours recoloured, not the blue fallback",
+		wrong.is_empty() and missing.is_empty(), [wrong, missing, presences.map(func(p): return p.customization[2])])
+
+# The board is sent at a round's end and again at its cut: blanked 0.5 s after each end, once the end's board
+# has landed, so the cut's check in _on_filter_pick sees only the second send.
+func _blank_filter_board(mg) -> void:
+	var gone := func() -> bool: return not is_instance_valid(mg) or not mg.is_inside_tree() or mg.finished
+	while not gone.call():
+		var on := func() -> bool: return not gone.call() and mg.active_players.values().any(func(p): return p.active)
+		if not await _wait(func(): return gone.call() or on.call(), 120.0) or gone.call():
+			return
+		if not await _wait(func(): return not on.call(), 120.0) or gone.call():
+			return
+		await get_tree().create_timer(0.5).timeout
+		if is_instance_valid(mg) and mg.get("_mp8_score_panel") is Label:
+			mg._mp8_score_panel.text = ""
 
 # One round's pick: rounds holds [slots, out] per round so far, shared with _on_filter_scores.
 func _on_filter_pick(mg, n: int, rounds: Array) -> void:
@@ -3177,6 +3509,10 @@ func _on_filter_pick(mg, n: int, rounds: Array) -> void:
 			split_ok, [out, scores, wrong])
 	rounds.append([slots, out.size()])
 	if n > 4:
+		var board = mg.get("_mp8_score_panel")
+		var text: String = board.text if board is Label else ""
+		ok("The Filter round %d at %d: the board sent again at the cut, with every count the pick used" % [rounds.size(), n],
+			not text.is_empty() and scores.values().all(func(c): return text.contains(str(c))), [text.c_escape(), scores])
 		for i in out.size():
 			_unawaited("The Filter aim", _check_filter_aim.bind(mg, out[i], 1.3 + 3.0 * i))
 		if out.size() > 1:

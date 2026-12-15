@@ -7,7 +7,7 @@ extends Node
 const VANILLA_GLASSES := ["none", "sunglasses", "reading_glasses"]
 # More Cosmetics' ids, which it never renames; its registry publishes them here.
 const XC_GLASSES := ["xc_disguise_glasses", "xc_cyclops_glasses", "xc_monocle_glasses", "xc_eyepatch_glasses",
-	"xc_tanning_glasses", "xc_scuba_glasses", "xc_3d_glasses", "xc_nightvision_glasses", "xc_snow_glasses"]
+	"xc_tanning_glasses", "xc_scuba_glasses", "xc_3d_glasses", "xc_nightvision_glasses", "xc_snow_glasses", "xc_beat_glasses"]
 
 var fails := 0
 var out: FileAccess
@@ -996,10 +996,10 @@ func _name_tags(lobby) -> void:
 	if store == null:
 		return
 	var T: GDScript = store.get_script()
-	for n in ["A", "ABCDEFG", "WWWWWWW"]:
-		ok("saveable: %s" % n, T.is_saveable(n))
-	for n in ["", "ABCDEFGH", "P1", "P-1", "abc", "A-B", "A B", 7, null]:
-		ok("not saveable: %s" % str(n), not T.is_saveable(n))
+	for n in ["A", "ABCDEFG", "WWWWWWW", "A B", "NATTY D", "MR T JR"]:
+		ok("saveable: '%s'" % n, T.is_saveable(n))
+	for n in ["", "ABCDEFGH", "P1", "P-1", "abc", "A-B", " AB", "AB ", "A  B", "NATTY DD", " ", 7, null]:
+		ok("not saveable: '%s'" % str(n), not T.is_saveable(n))
 	ok("remembered: a new name goes on top", T.remembered(["B", "C"], "A") == ["A", "B", "C"])
 	ok("remembered: a known name moves to the top", T.remembered(["B", "A", "C"], "A") == ["A", "B", "C"])
 	var full: Array = range(T.CAP).map(func(i): return "N" + String.chr(65 + i / 26) + String.chr(65 + i % 26))
@@ -1026,6 +1026,13 @@ func _name_tags(lobby) -> void:
 	ok("and writes the new list", T.validated(JSON.parse_string(FileAccess.get_file_as_string(scratch))) == {"names": ["ABC"], "ok": true}, FileAccess.get_file_as_string(scratch))
 	spare.remember("DEF")
 	ok("later saves leave the .bad copy alone", FileAccess.get_file_as_string(scratch + ".bad").begins_with("{\"saved_names\": [\"JERM\""))
+	spare.remember("NATTY D")
+	var reread = T.new()
+	ok("a name with a space survives the file and a reload", reread.load_from(scratch) and reread.names == ["NATTY D", "DEF", "ABC"], reread.names)
+	f = FileAccess.open(scratch, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"saved_names": ["NATTY D", " AB", "A  B", "AB "]}))
+	f.close()
+	ok("a hand-edited file keeps its good spaced name, drops the bad spaces", not reread.load_from(scratch) and reread.names == ["NATTY D"], reread.names)
 	for leftover in [scratch, scratch + ".bad", scratch + ".tmp"]:
 		DirAccess.remove_absolute(leftover)
 
@@ -1079,6 +1086,7 @@ func _name_tags(lobby) -> void:
 	e.accept_name()
 	await frames(2)
 	ok("an empty name gets the default and isn't saved", c.player_name.begins_with("P") and store.names == ["OLD", "ABCDEFG"], [c.player_name, store.names])
+	await _spaced_names(c, e, store)
 	c._on_name_confirmed("DIRECT")
 	ok("a name set directly (tests, rejoins, bots) isn't saved", not store.names.has("DIRECT"), store.names)
 	lobby.join(-1, false)
@@ -1109,7 +1117,7 @@ func _name_list(lobby) -> void:
 	ok("No name reads NO NAME, ANÓNIMO in both Spanishes", P.no_name_text("en") == "NO NAME" and P.no_name_text("ES") == "ANÓNIMO" and P.no_name_text("es_ES") == "ANÓNIMO" and P.no_name_text("zh_CN") == "NO NAME")
 	ok("kept_in_view scrolls only at the edges", P.kept_in_view(0, 3, 12, 5) == 0 and P.kept_in_view(0, 4, 12, 5) == 0 and P.kept_in_view(0, 5, 12, 5) == 1 and P.kept_in_view(5, 4, 12, 5) == 4 and P.kept_in_view(9, 11, 12, 5) == 7)
 	ok("the list shows 7 rows: No name, the pencil and 5 names", P.ROWS == 7, P.ROWS)
-	ok("list_lift: nothing for a list ending above the strip, the overlap in the list's units for one below", P.list_lift(400, 1) == 0.0 and P.list_lift(436, 1) == 10.0 and P.list_lift(436, 0.5) == 20.0)
+	ok("list_lift: nothing for a list whose panel ends above the strip, the overlap with the panel's pad in the list's units for one below", P.list_lift(400, 1) == 0.0 and P.list_lift(420, 1) == 0.0 and P.list_lift(421, 1) == 1.0 and P.list_lift(436, 1) == 16.0 and P.list_lift(436, 0.5) == 26.0, [P.list_lift(420, 1), P.list_lift(421, 1), P.list_lift(436, 1), P.list_lift(436, 0.5)])
 	ok("its strip is close_ups.gd's", P.STRIP_TOP == load(_mod_dir("couch_lobby").path_join("close_ups.gd")).STRIP_TOP)
 	var kept_names: Array = store.names.duplicate()
 	var kept_persist: bool = store.persist
@@ -1139,8 +1147,14 @@ func _name_list(lobby) -> void:
 	if list.call(c) != null:
 		var end: float = list.call(c).get_global_rect().end.y
 		var limit: float = P.STRIP_TOP - P.STRIP_GAP
-		say("INFO the list ends at y %.1f, lifted %.1f on its card" % [end, panel._lift])
-		ok("the list ends above the Polaroids' strip, lifted only as far as that takes", end <= limit + 0.5 and (panel._lift == 0.0 or absf(end - limit) < 0.5), [end, panel._lift])
+		var k: float = list.call(c).get_global_transform().get_scale().y
+		var back_end: float = end + P.LIST_BACK_PAD * k
+		say("INFO the list ends at y %.1f, its panel at %.1f, lifted %.1f on its card" % [end, back_end, panel._lift])
+		ok("the list's panel ends above the Polaroids' strip, lifted only as far as that takes", back_end <= limit + 0.5 and (panel._lift == 0.0 or absf(back_end - limit) < 0.5), [back_end, panel._lift])
+		var up: Control = list.call(c).get_child(0)
+		var up_art: Control = up.get_child(0) if up.get_child_count() == 1 else up
+		var clear: float = list.call(c).get_child(1).get_global_rect().position.y - up_art.get_global_rect().end.y
+		ok("the up arrow stands %.0f clear of the row under it" % P.ARROW_CLEAR, up_art is TextureRect and absf(clear - P.ARROW_CLEAR * k) < 0.5 and up_art.get_global_rect().size.y > 15.0 * k, [clear, up_art.get_global_rect()])
 		var backs: Array = list.call(c).draw.get_connections().filter(func(d): return d.callable.get_method() == &"_draw_back")
 		ok("the list draws its panel behind it: dark grey at 20%, 6 past it", backs.size() == 1 and P.LIST_BACK.is_equal_approx(Color(0.12, 0.12, 0.12, 0.2)) and P.LIST_BACK_PAD == 6.0, [backs.size(), P.LIST_BACK])
 	var shown_rows: Array = list.call(c).get_children().filter(func(r): return r is Button) if list.call(c) else []
@@ -1272,6 +1286,13 @@ func _keyboard_list(P: GDScript, kc, list: Callable) -> void:
 	ok("Down past the bottom row scrolls the list, the lit row in view", kp._lit == from + 2 + P.ROWS and kp._first > 0 and kp._lit < kp._first + P.ROWS, [kp._lit, kp._first])
 	await _key_tap(KEY_UP)
 	ok("and Up steps back", kp._lit == from + 1 + P.ROWS, kp._lit)
+	# The lobby opens under its Loading overlay, which takes the mouse for the 2 s of its fade.
+	var cover: Control = get_tree().current_scene.loading_screen
+	for i in 40:
+		if not cover.visible:
+			break
+		await get_tree().create_timer(0.1).timeout
+	ok("the lobby's Loading overlay is gone before the pointer rows", not cover.visible, cover.visible)
 	var lit_row := func() -> Button:
 		var rows: Array = list.call(kc).get_children().filter(func(r): return r is Button)
 		return rows[kp._lit - kp._first]
@@ -1323,6 +1344,41 @@ func _mouse(at: Vector2, wheel := MOUSE_BUTTON_NONE) -> void:
 	e.position = at
 	e.global_position = at
 	get_viewport().push_input(e, true)
+
+# Sets the 7 letters as the spinners would leave them, "-" for a blank.
+func _spell(e, word: String) -> void:
+	for i in e.character_selectors.size():
+		e.character_selectors[i].set_character(word[i] if i < word.length() else "-")
+
+# A run of blank letters between words confirms as one space; the game's own confirm closes it up.
+func _spaced_names(c, e, store) -> void:
+	say("step: spaces in names")
+	var panel = c.get_node("CouchLobbyNamePanel")
+	var kept: Array = store.names.duplicate()
+	for t in [["NATTY D", "NATTYD", "NATTY D"], ["P 1", "P1", ""], ["ABC", "ABC", ""], ["AB C", "ABD", ""], ["", "AB", ""]]:
+		ok("the letters '%s' confirmed as '%s' respace to '%s'" % t, panel.respaced(t[0], t[1]) == t[2], panel.respaced(t[0], t[1]))
+	for t in [["NATTY-D", "NATTY D", 5], ["MR-T-JR", "MR T JR", 2], ["-AB--C-", "AB C", 2], ["--ABC--", "ABC", -1]]:
+		c.show_name_entry()
+		_spell(e, t[0])
+		ok("the letters '%s' read as '%s'" % [t[0], t[1]], panel.shown_name(e) == t[1], panel.shown_name(e))
+		e.accept_name()
+		await frames(2)
+		ok("and confirm as '%s' on the card, saved on top" % t[1], c.active and c.player_name == t[1] and c.name_label.text.contains(t[1]) and store.names[0] == t[1], [c.player_name, c.name_label.text, store.names])
+		c.show_name_entry()
+		await frames(2)
+		var gap: String = e.character_selectors[t[2]].character_label.text if t[2] >= 0 else " "
+		ok("and come back to the letters as '%s', the gap a space" % t[1], panel.shown_name(e) == t[1] and gap == " ", [panel.shown_name(e), gap])
+		e.accept_name()
+		await frames(2)
+		ok("confirmed again unchanged", c.player_name == t[1] and store.names[0] == t[1] and store.names.count(t[1]) == 1, [c.player_name, store.names])
+	e.name_confirmed.disconnect(panel._on_name_confirmed)
+	c.show_name_entry()
+	_spell(e, "NATTY-D")
+	e.accept_name()
+	await frames(2)
+	ok("negative control: without the panel, the game's confirm closes the gap up", c.player_name == "NATTYD", c.player_name)
+	e.name_confirmed.connect(panel._on_name_confirmed)
+	store.names = kept
 
 # As wide as the letters' row, names centred, the pencil a filled bar across it,
 # the pencil itself 1:1 on screen at a whole scale of its art, as long as the bar's room allows.
@@ -2051,7 +2107,8 @@ func _online_picker(P: GDScript, xc: bool) -> void:
 	if xc:
 		var C: GDScript = _loader.compile(_mod_dir("more_cosmetics").path_join("catalog.gd"))
 		cat = C.get_script_constant_map() if C else {}
-	ok("online hats for this setup", lists["hats"] == G[0] + cat.get("HATS", []), lists["hats"])
+	ok("online hats for this setup", lists["hats"] == G[0] + cat.get("GAME_HATS", []) + cat.get("HATS", []), lists["hats"])
+	ok("with More Cosmetics the room offers the cube", not xc or lists["hats"].has("rubiks_cube"), lists["hats"])
 	ok("online glasses for this setup", lists["glasses"] == O.GLASSES + (XC_GLASSES if xc else []), lists["glasses"])
 	ok("online suits for this setup", lists["suits"] == G[1] + (cat["COLORS"].keys() if xc else []), lists["suits"])
 	ok("online blocking hats for this setup", lists["no_glasses_hats"] == O.NO_GLASSES_HATS + (["xc_diving_helmet", "xc_dragonborn_helmet"] if xc else []), lists["no_glasses_hats"])

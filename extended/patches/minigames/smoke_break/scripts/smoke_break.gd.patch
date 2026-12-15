@@ -1,7 +1,7 @@
 diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_break/scripts/smoke_break.gd
 --- a/minigames/smoke_break/scripts/smoke_break.gd
 +++ b/minigames/smoke_break/scripts/smoke_break.gd
-@@ -28,9 +28,79 @@ var active_players: Array[SmokeBreakPlayer]
+@@ -28,9 +28,105 @@ var active_players: Array[SmokeBreakPlayer]
  var finished_players: Array[SmokeBreakPlayer]
  var player_scores: Dictionary[int, int]
  
@@ -20,7 +20,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +const MP8_AIM_MIN: float = -55.0
 +const MP8_AIM_MAX: float = 16.0
 +
-+const MP8_SEAT_FILE: String = "user://mp8_smoke_seats.txt"
++const MP8_SEAT_FILE: String = "user://mp8_smoke_seats_%d.txt"
 +const MP8_EDIT_STEPS: Array[float] = [0.5, 0.2, 0.05]
 +# The crate the game's seat 3 sits on, copied under added seats; the game's own props are untouched.
 +const MP8_CRATE_PATH: String = "smoke break near final3/base mesh/crate1_003"
@@ -30,20 +30,46 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +# hides or shows a crate without changing this list.
 +const MP8_CRATE_SEATS: Array[int] = [3, 4]
 +
-+# [MP8] The final seat layout, baked in. _mp8_setup_seats() runs on every peer but the seat file
-+# exists only where the seats were placed, so peers without it use this table, and a mismatch shows
-+# different seats with clean logs. Row = [Vector2(x, z), yaw degrees, has crate, crate position or
-+# null, crate yaw], the file's columns. A seat file still wins: update this table to match it.
-+const MP8_SEATS_BAKED: Array = [
-+	[Vector2(2.39, 2.70), 0.0, false, null, 0.0],
-+	[Vector2(1.55, 3.42), -30.0, false, null, 0.0],
-+	[Vector2(-0.63, 3.55), -60.0, false, null, 0.0],
-+	[Vector2(3.35, -1.02), 30.0, true, Vector3(3.70, 0.00, -1.61), 113.5],
-+	[Vector2(-2.02, 3.57), -60.0, true, Vector3(-1.87, 0.00, 3.90), 113.5],
-+	[Vector2(2.95, 1.69), 15.0, false, null, 0.0],
-+	[Vector2(0.46, 3.48), -52.5, false, null, 0.0],
-+	[Vector2(3.15, 0.41), 22.5, false, null, 0.0],
-+]
++# [MP8] One seat layout per player count, spaced evenly along the bench between the crate seats so
++# neighbours' feet stay apart. Every peer must lay out the same seats, and only the placing peer has
++# a seat file, so the rest use this. Row = [Vector2(x, z), yaw, has crate, crate position or null,
++# crate yaw], the file's columns.
++const MP8_SEATS_BAKED: Dictionary = {
++	5: [
++		[Vector2(3.08, 0.86), 19.9, false, null, 0.0],
++		[Vector2(2.11, 2.94), -10.1, false, null, 0.0],
++		[Vector2(-0.12, 3.52), -56.5, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
++	],
++	6: [
++		[Vector2(2.66, 2.21), 7.4, false, null, 0.0],
++		[Vector2(1.28, 3.43), -35.6, false, null, 0.0],
++		[Vector2(-0.57, 3.55), -59.6, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
++		[Vector2(3.15, 0.42), 22.5, false, null, 0.0],
++	],
++	7: [
++		[Vector2(2.96, 1.64), 15.3, false, null, 0.0],
++		[Vector2(2.12, 2.93), -9.8, false, null, 0.0],
++		[Vector2(-0.88, 3.55), -60.0, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
++		[Vector2(3.19, 0.11), 23.7, false, null, 0.0],
++		[Vector2(0.67, 3.47), -48.2, false, null, 0.0],
++	],
++	8: [
++		[Vector2(2.52, 2.46), 3.6, false, null, 0.0],
++		[Vector2(1.58, 3.40), -29.1, false, null, 0.0],
++		[Vector2(-1.09, 3.56), -60.0, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
++		[Vector2(3.02, 1.22), 17.7, false, null, 0.0],
++		[Vector2(0.25, 3.49), -54.0, false, null, 0.0],
++		[Vector2(3.22, -0.10), 24.6, false, null, 0.0],
++	],
++}
 +
 +# The spawns are an @export array the generic spawn fill would populate; this minigame manages its
 +# own, so the flag is set at declaration (in _ready() could be too late).
@@ -81,7 +107,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
  	round_play_state.timer_updated.connect(_on_timer_updated)
  
  	if multiplayer.is_server():
-@@ -82,8 +152,713 @@ func all_players_loaded():
+@@ -82,8 +178,713 @@ func all_players_loaded():
  	is_all_player_loaded = true
  	minigame_ready.emit(multiplayer.get_unique_id())
  
@@ -152,9 +178,9 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +	var added := PackedStringArray()
 +
 +	# The seat file first, else MP8_SEATS_BAKED (peers never have the file, and every peer must lay
-+	# out the same seats); `mp8smokenofile` gives the arc fill alone. Rows cover all 8 seats, so the
++	# out the same seats); `mp8smokenofile` gives the arc fill alone. One row per seat, so the
 +	# first 4 move the game's nodes rather than create new ones.
-+	var saved: Array = ([] if mp8_args.has("mp8smokenofile") else _mp8_load_seats())
++	var saved: Array = ([] if mp8_args.has("mp8smokenofile") else _mp8_load_seats(want))
 +	if saved.size() >= want:
 +		var y0: float = player_spawn_positions[0].global_position.y
 +		for i in want:
@@ -259,18 +285,19 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +		_mp8_edit_begin()
 +
 +
-+# ---- Seat file: one row per seat, all 8 ----
++# ---- Seat file: one per player count, one row per seat ----
 +
-+func _mp8_load_seats() -> Array :
++func _mp8_load_seats(want: int) -> Array :
 +	# No seat file -> MP8_SEATS_BAKED, not the arc fill: peers never have the file.
 +	# `mp8smokenofile` gives the arc fill alone.
 +	# [MP8] The editor's file, read only in a test build: a shipped build plays the built-in layout.
-+	if not NetworkManager.mp8_development_tools_allowed() or not FileAccess.file_exists(MP8_SEAT_FILE):
-+		return _mp8_baked_seats()
-+	var f := FileAccess.open(MP8_SEAT_FILE, FileAccess.READ)
++	var path: String = MP8_SEAT_FILE % want
++	if not NetworkManager.mp8_development_tools_allowed() or not FileAccess.file_exists(path):
++		return _mp8_baked_seats(want)
++	var f := FileAccess.open(path, FileAccess.READ)
 +	if f == null:
-+		push_warning("[MP8] Smoke Break: cannot open %s, using the built-in seat table" % MP8_SEAT_FILE)
-+		return _mp8_baked_seats()
++		push_warning("[MP8] Smoke Break: cannot open %s, using the built-in seat table" % path)
++		return _mp8_baked_seats(want)
 +	var rows: Array = []
 +	while not f.eof_reached():
 +		var line: String = f.get_line().strip_edges()
@@ -301,32 +328,30 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +		rows.append(row)
 +	f.close()
 +
-+	_mp8_seat_src = "seat file %s" % MP8_SEAT_FILE
++	_mp8_seat_src = "seat file %s" % path
 +
-+	# Fewer than 8 rows is ignored: a file of the 4 added seats alone would fill 8 seats and
-+	# shift every one.
-+	if rows.size() > 0 and rows.size() < MP8_MAX_PLAYERS:
-+		push_warning("[MP8] Smoke Break: %s has only %d rows (old format, 8 needed), ignored; using the built-in seat table" % [
-+			MP8_SEAT_FILE, rows.size()
++	# A file for another count would shift every seat
++	if rows.size() > 0 and rows.size() != want:
++		push_warning("[MP8] Smoke Break: %s has %d rows, %d needed; ignored, using the built-in seat table" % [
++			path, rows.size(), want
 +		])
-+		print("[MP8] Smoke Break: the seat file is in the old format (%d rows), ignored. Place the seats again and press 0 to save over it." % rows.size())
-+		return _mp8_baked_seats()
++		return _mp8_baked_seats(want)
 +
 +	if rows.is_empty():
 +		# No valid rows also gets the baked table, not the arc fill, or this peer would differ from the rest
-+		push_warning("[MP8] Smoke Break: %s has no valid rows, using the built-in seat table" % MP8_SEAT_FILE)
-+		return _mp8_baked_seats()
++		push_warning("[MP8] Smoke Break: %s has no valid rows, using the built-in seat table" % path)
++		return _mp8_baked_seats(want)
 +
 +	return rows
 +
 +
-+# [MP8] MP8_SEATS_BAKED in _mp8_load_seats()'s row shape. Peers without the seat file use it,
-+# so it must match the host's file.
-+func _mp8_baked_seats() -> Array :
++# [MP8] MP8_SEATS_BAKED's layout for `want` seats in _mp8_load_seats()'s row shape. Peers without
++# the seat file use it, so it must match the host's file.
++func _mp8_baked_seats(want: int) -> Array :
 +
-+	_mp8_seat_src = "built-in table MP8_SEATS_BAKED"
++	_mp8_seat_src = "built-in table MP8_SEATS_BAKED (%d)" % want
 +	var rows: Array = []
-+	for r in MP8_SEATS_BAKED:
++	for r in MP8_SEATS_BAKED.get(want, []):
 +		var row := {"pos": r[0] as Vector2, "yaw": float(r[1]), "crate": bool(r[2])}
 +		if r[3] != null:
 +			row["crate_pos"] = r[3] as Vector3
@@ -336,11 +361,12 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +
 +
 +func _mp8_save_seats() -> bool :
-+	var f := FileAccess.open(MP8_SEAT_FILE, FileAccess.WRITE)
++	var path: String = MP8_SEAT_FILE % player_spawn_positions.size()
++	var f := FileAccess.open(path, FileAccess.WRITE)
 +	if f == null:
-+		push_warning("[MP8] Smoke Break: cannot write %s" % MP8_SEAT_FILE)
++		push_warning("[MP8] Smoke Break: cannot write %s" % path)
 +		return false
-+	f.store_line("# Smoke Break (mp8game=4) seat table - 8 lines, one per seat 1-8")
++	f.store_line("# Smoke Break (mp8game=4) seat table for %d players - one line per seat 1-%d" % [player_spawn_positions.size(), player_spawn_positions.size()])
 +	f.store_line("# Each line: x, z, yaw (degrees), crate (1/0)")
 +	f.store_line("# Used only at 5+ players; at 4 or fewer the stock 4 seats are used unchanged.")
 +	f.store_line("# The revolver angle is computed from the position and is reliable only within the stock seats' span:")
@@ -370,7 +396,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +			line += ", %d" % has
 +		f.store_line(line)
 +	f.close()
-+	print("[MP8] Smoke Break: seats saved -> %s" % ProjectSettings.globalize_path(MP8_SEAT_FILE))
++	print("[MP8] Smoke Break: seats saved -> %s" % ProjectSettings.globalize_path(path))
 +	return true
 +
 +
@@ -795,7 +821,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
  
  	var counter: int = 0
  	for key in PlayerManager.player_presences.keys():
-@@ -145,8 +920,33 @@ func _on_player_finished(network_id: int):
+@@ -145,8 +946,33 @@ func _on_player_finished(network_id: int):
  	finished_players.append(player_character)
  
  func player_disconnected(_network_id: int):

@@ -4,20 +4,20 @@ extends Node
 # select_cosmetic asks is_compatible_with_glasses(), which returns null for any
 # name it doesn't know, so under one of our hats it refuses every pair of
 # glasses. After the game handles a tile press, this redoes it with select().
-# It also lays the screen out as one 7-column grid with our colours in rows of
+# It also lays the screen out as one 8-column grid with our colours in rows of
 # swatches beside and under the game's (as picked) and names our items on the
 # info labels.
 
 const BRANCH_PATH := "res://scripts/components/character customization/customization_selection_branch.gd"
 const GAME_TILE := 89.0
-const TILE := 46.0
-const PITCH := 52.0
-const COLUMNS := 7
+const TILE := 42.0
+const PITCH := 45.0
+const COLUMNS := 8
 # The colour swatches' row pitch, and how many to a row (picked by the owner:
 # teal ends the game's row, the rest of ours make a second).
 const ROW_GAP := 22.0
 const SWATCH_COLUMNS := 6
-# Codes after Overtime's last (0010060), in catalog order: hats, glasses, colours.
+# Codes after Overtime's last (0010060), in catalog order: hats, glasses, colours, then the game hats.
 const FIRST_CODE := 10061
 # Tile-only emission for ours that render too dark to read in their tiles;
 # xc_screen measures each tile's lit pixels. The amounts were picked from renders;
@@ -27,6 +27,7 @@ const LAID_OUT := &"xc_online_layout"
 
 # Set by main.gd on every hook call.
 var hats: Array = []
+var game_hats: Array = []
 var glasses: Array = []
 var no_glasses_hats: Array = []
 var colors: Dictionary = {}
@@ -88,7 +89,7 @@ func _remember() -> void:
 
 func _after_press(pressed: String) -> void:
 	var sel := get_parent()
-	var known: Array = sel.customizations + hats + glasses + [""]
+	var known: Array = sel.customizations + game_hats + hats + glasses + [""]
 	if not (known.has(_hat) and known.has(_glasses) and known.has(pressed)):
 		return
 	if not (hats.has(_hat) or glasses.has(_glasses)):
@@ -114,10 +115,11 @@ func press(pressed: String) -> void:
 		Globals.active_cosmetic_glasses = want[1]
 	_remember()
 
-# The hats the live screen says block glasses, plus ours.
+# The hats the live screen says block glasses (its own answer for the game's hats it doesn't
+# offer too), plus ours.
 func blocking_hats(sel: Node) -> Array:
 	var out: Array = no_glasses_hats.duplicate()
-	for id in sel.customizations:
+	for id in sel.customizations + game_hats:
 		if not "glasses" in id and sel.is_compatible_with_glasses(id) is bool and not sel.is_compatible_with_glasses(id):
 			out.append(id)
 	return out
@@ -136,9 +138,10 @@ static func select(hat: String, worn_glasses: String, pressed: String, blocking:
 		return ["", worn_glasses]
 	return [pressed, "" if blocking.has(pressed) else worn_glasses]
 
-# The label code for one of our ids, or "" for any other name.
+# The label code for one of our ids or a game hat the game gives none, or "" for any other name.
+# A hat or glasses appended moves every code after it (display only); the game hats come last.
 func code(id: String) -> String:
-	var i := (hats + glasses + colors.keys()).find(id)
+	var i := (hats + glasses + colors.keys() + game_hats).find(id)
 	return "" if i < 0 else "%07d" % (FIRST_CODE + i)
 
 # All hats, then all glasses: the game's in its own order, then ours.
@@ -170,12 +173,12 @@ func _lay_out(sel: Node, branches: Dictionary, solids: Dictionary) -> void:
 
 	var ours := {}
 	var made := 0
-	for id in hats + glasses:
+	for id in game_hats + hats + glasses:
 		var tile := _our_tile(sel, first, branches[sel.customizations[0]], id, made)
 		if tile != null:
 			ours[id] = tile
 			made += 1
-	var order := grid_order(sel.customizations, hats.filter(func(id): return ours.has(id)),
+	var order := grid_order(sel.customizations + game_hats.filter(func(id): return ours.has(id)), hats.filter(func(id): return ours.has(id)),
 		glasses.filter(func(id): return ours.has(id)))
 	for i in order.size():
 		var rect: Control = game_rects[order[i]] if game_rects.has(order[i]) else ours[order[i]]

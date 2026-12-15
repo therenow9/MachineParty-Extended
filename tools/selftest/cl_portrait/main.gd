@@ -136,12 +136,17 @@ func _run() -> void:
 	for i in range(1, n):
 		lobby.join(100 + i, true)
 	await frames(10)
+	# CL_PORTRAIT_LOOKS="hat,glasses,suit;..." dresses the seats in place of LOOKS, one look per seat in turn.
+	var looks: Array = LOOKS
+	if OS.get_environment("CL_PORTRAIT_LOOKS") != "":
+		looks = Array(OS.get_environment("CL_PORTRAIT_LOOKS").split(";")).map(func(l): return l.split(","))
 	for i in n:
+		var look: Array = Array(looks[i % looks.size()])
 		lobby.local_lobby_player_controls[i]._on_name_confirmed(NAMES[i])
 		var a = lobby.local_lobby_player_controls[i].customization_assigner
-		a.assign_hat(LOOKS[i][0])
-		a.assign_glasses(LOOKS[i][1])
-		a.assign_suit_color(LOOKS[i][2])
+		a.assign_hat(look[0])
+		a.assign_glasses(look[1])
+		a.assign_suit_color(look[2])
 	font = lobby.local_lobby_player_controls[0].name_label.get_theme_font("font")
 	say("seats %d, canvas %s, room world is the root's: %s" % [n, get_viewport().get_visible_rect().size,
 		room_vp.find_world_3d() == get_tree().root.find_world_3d()])
@@ -595,6 +600,11 @@ func _built(n: int) -> void:
 	ok("couch_lobby close-ups present", lobby.get_node_or_null("CouchLobbyCloseUps") != null)
 	await _shot("built_%d_seats" % n)
 	await _still(lobby.get_node("CouchLobbyCloseUps/CouchLobbyPhoto1"), "the shipped P1 photo still over 4.5 s (no blink)")
+	# Each seat's photo at its own resolution, before the card's grime and the room's posterize.
+	for i in n:
+		var photo := lobby.get_node_or_null("CouchLobbyCloseUps/CouchLobbyPhoto%d" % (i + 1)) as SubViewport
+		if photo:
+			photo.get_texture().get_image().save_png(out_dir.path_join("built_photo_%d.png" % (i + 1)))
 	for b in [lobby.playlist_button, lobby.skip_intro_button, lobby.start_button]:
 		b.visible = true
 	await _shot("built_%d_seats_custom" % n)

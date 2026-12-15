@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.3.0 (2026-12-15)
+
+Extended 1.3.0 comes with Better Couch Lobby 1.3.0, More Cosmetics 1.2.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (unchanged).
+
+- **The version is `mp-extended-1.3`.** Players on 1.2.x and 1.3 can't join each other; players without Extended still can, at 4 or fewer.
+
+**In the minigames:**
+
+- **Inside Job: a shorter hunt at 5 to 8.** The countdown after the syringe is found is 45 seconds at 5 or 6 players and 30 at 7 or 8, in place of the game's minute, so a hunt with more hunters joining doesn't drag. 1 to 4 keep the game's minute.
+- **Duck Hunt: the countdown ends in the game's own "GO!" for everyone,** in place of "HUNT!" and "RUN!", and no longer shakes. In a lone hunter round the "1" is still a red HUNTER GREATLY BUFFED.
+- **Duck Hunt at 5 to 8: the extra ducks start right behind the game's three starting points,** 3.2 m back, the first behind the middle one, instead of spread along the row between them. Before Play, a hunter can't see a duck behind the middle one (the pillar hides it), and sees about as much of one behind a side point as of the game's own duck there; spread along the row, more than half a duck could show.
+- **Smoke Break at 5 to 8: the seats are spaced evenly along the bench,** each player count with its own layout and the crates at the bench's two ends, so neighbours' feet no longer touch. At 8 they sit 1.33 m apart; before, the closest two were 1.09 m apart.
+- **Smoke Break at 5 to 8: the name tags are 80% of their size,** so 7-letter names no longer overlap at 7 and 8.
+- **Spine Breaker at 5 to 8: the spider goes for a player who comes 3 m nearer than its target.** Its first target is still picked at random, but it no longer chases a far player across the room past everyone closer. 1 to 4 keep the game's spider.
+- **Debris Platforms at 5 to 8: debris keeps falling on every deck.** Each drop starts at the next deck in turn, so when the cubes run short no deck is always the one left out. A cube resting away from the living players' decks (on an emptied deck, the spare deck at 7 players, or a ledge) goes back to drop again after 5 seconds; on a living deck a cube still rests the game's 30 seconds. The game's 40 cubes are kept.
+- **Debris Platforms online at 5 to 8: the host sends fewer cube updates.** A cube that hasn't moved 1 cm or turned 1 degree is sent again only every half second, so a resting cube no longer costs upload every frame; in our short test rounds the host sent about 40% fewer updates. Only when every player runs Extended.
+
+**Fixed:**
+
+- **Table Manners: a player the coach has caught is shot and falls, even if their last bite lands before the shot.** Before, a bite that cleared the plate in the moment before the shot counted as finished: the blood showed, and the player stayed sitting up. The game has the same race at 1 to 4, fixed there too while every player runs Extended; with a player on the game alone, the room plays the game's own Table Manners.
+- **The Filter at 5 to 8 online: the board shows the counts that decided the round.** It still shows as the round ends, and is sent again when the players out are picked, with the sorts that reached the host after the round's end; a far player's count may go up by one or two. Who went out was always decided on the full counts.
+
+**In the lobby** (Better Couch Lobby 1.3.0):
+
+- **Names can have spaces:** a blank letter between letters becomes a space, kept in the saved names list (single spaces, never at the start or end).
+- **The saved names list's up arrow no longer touches the row under it,** and the list stays clear of the Polaroids on every card.
+- **With More Cosmetics, the online outfit picker also offers the cube hat.**
+
+**Cosmetics** (More Cosmetics 1.2.0):
+
+- **Four new items:** a clown afro, a Santa hat, a pirate hat (a black tricorne with a skull and crossbones and green, red and yellow feathers) and Beat Glasses (white goggles).
+- **The game's cube hat,** which none of the game's own pickers offers, is in the hat list, local and online. Players without the mod see it too.
+
+Thanks to Jerry from the Machine Party Discord community for bug reports and balancing suggestions.
+
 ## 1.2.6 (2026-12-07)
 
 Extended 1.2.6 comes with Better Couch Lobby 1.2.6, More Cosmetics 1.1.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (both unchanged).

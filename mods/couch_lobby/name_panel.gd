@@ -24,6 +24,10 @@ const STRIP_GAP := 4.0
 # The owner's pick: a faint dark panel behind the whole list, this far past it on every side (the list's units).
 const LIST_BACK := Color(0.12, 0.12, 0.12, 0.2)
 const LIST_BACK_PAD := 6.0
+# The rows overlap by the list's separation; the up arrow stands ARROW_CLEAR clear of the row under it,
+# which can be the pencil's filled bar (the list's units).
+const LIST_SEPARATION := -2
+const ARROW_CLEAR := 2.0
 const ROW_FONT := 23
 const BAR_HEIGHT := 40       # on the card's canvas
 const BAR_FILL := Color(1, 1, 1, 0.22)
@@ -40,7 +44,7 @@ const FONT := "res://fonts/Terminal F4.ttf"
 const ARROW_UP := "res://textures/ui/arrow_up_32_shadow.png"
 const ARROW_DOWN := "res://textures/ui/arrow_down_32_shadow.png"
 const LIST_NAME := "CouchLobbyNameList"
-# The list's first two items. "-" is never a saved name (A-Z only) nor a confirmed one (the game skips it).
+# The list's first two items. "-" is never a saved name (A-Z and spaces) nor a confirmed one (the game skips it).
 const NO_NAME := "-"
 const PENCIL := 1
 # The owner's pick: No name above the pencil, a word, bold; the list still opens on the pencil.
@@ -185,10 +189,18 @@ func _one_arrow() -> void:
 		s.cycle_previous_element.self_modulate.a = a
 		s.cycle_next_element.self_modulate.a = a
 
+# The game's confirm drops every blank letter, so "NATTY-D" reaches the controls as "NATTYD". Their handler
+# connected in their _ready, before this one: it runs again with the spaced name, as a rejoin calls it,
+# since Extended's card label holds more than the name.
 func _on_name_confirmed(player_name) -> void:
+	var n := str(player_name)
+	var spaced := respaced(shown_name(entry), n)
+	if not spaced.is_empty():
+		n = spaced
+		controls._on_name_confirmed(n)
 	if store != null:
 		_confirming = true
-		store.remember(str(player_name))
+		store.remember(n)
 		_confirming = false
 
 # The game's letters take no key: a keyboard player's Enter confirms them, and on the list picks the
@@ -312,7 +324,7 @@ func _open() -> void:
 	_list = VBoxContainer.new()
 	_list.name = LIST_NAME
 	_list.custom_minimum_size.x = _width
-	_list.add_theme_constant_override("separation", -2)
+	_list.add_theme_constant_override("separation", LIST_SEPARATION)
 	_list.draw.connect(_draw_back.bind(_list))
 	entry.add_child(_list)
 	_build()
@@ -331,9 +343,10 @@ func _on_entry_sorted() -> void:
 	_lift = list_lift(end, k)
 	_list.position.y -= _lift
 
-# How far up, in the list's own units, a list ending at `end` on the canvas goes to end above the strip.
+# How far up, in the list's own units, a list ending at `end` on the canvas goes for its panel, LIST_BACK_PAD
+# below it, to end above the strip.
 static func list_lift(end: float, scale_y: float) -> float:
-	return maxf(end - (STRIP_TOP - STRIP_GAP), 0.0) / maxf(scale_y, 0.001)
+	return maxf(end + LIST_BACK_PAD * scale_y - (STRIP_TOP - STRIP_GAP), 0.0) / maxf(scale_y, 0.001)
 
 # to_letters: the pencil was picked, so the panel goes on to the spinners.
 func _close(to_letters: bool) -> void:
@@ -403,13 +416,25 @@ func _bar_pencil(shrink: float) -> TextureRect:
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return t
 
+# The letters as a name: "-" (the spinners' blank) and " " (a saved name's space set back in) are
+# blanks; a run of them between letters is one space, and those before and after are dropped.
 static func shown_name(e: Node) -> String:
 	var n := ""
 	for s in e.character_selectors:
 		var ch: String = s.character_label.text
-		if ch != "-":
-			n += ch
-	return n
+		n += " " if ch == "-" else ch
+	return " ".join(n.split(" ", false))
+
+# The letters' spaced name when the game's confirm only closed its gaps up, else "". Only names of A-Z take
+# spaces: a default such as "P-1" comes back with its "-" in the letters, and confirms as the game's "P1".
+static func respaced(spaced: String, confirmed: String) -> String:
+	if spaced == confirmed or spaced.is_empty() or spaced.replace(" ", "") != confirmed.replace(" ", ""):
+		return ""
+	for i in spaced.length():
+		var c := spaced.unicode_at(i)
+		if c != 32 and (c < 65 or c > 90):
+			return ""
+	return spaced
 
 func in_use() -> Array:
 	var lobby := _lobby()
@@ -477,7 +502,7 @@ func _build() -> void:
 	if controls.is_joystick and next_row(_items, used, _lit, 1) == _lit:
 		_first = maxi(_first, mini(_lit, maxi(_items.size() - ROWS, 0)))
 	var start := _first
-	_list.add_child(_arrow(load(ARROW_UP), start > 0))
+	_list.add_child(_arrow(load(ARROW_UP), start > 0, ARROW_CLEAR - LIST_SEPARATION))
 	for k in range(start, start + rows):
 		_list.add_child(_row(k, used.has(_items[k]) and k > PENCIL))
 	_list.add_child(_arrow(load(ARROW_DOWN), start + rows < _items.size()))
@@ -541,7 +566,8 @@ func _row_input(e: InputEvent, k: int) -> void:
 		if _armed:
 			_step(-1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 
-func _arrow(tex: Texture2D, shown: bool) -> TextureRect:
+# below: room under the arrow. A taller TextureRect would draw it larger, so it goes in a box at its top.
+func _arrow(tex: Texture2D, shown: bool, below := 0.0) -> Control:
 	var t := TextureRect.new()
 	t.texture = tex
 	t.custom_minimum_size = Vector2(16, 16)
@@ -549,7 +575,14 @@ func _arrow(tex: Texture2D, shown: bool) -> TextureRect:
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	t.self_modulate.a = 1.0 if shown else 0.0
-	return t
+	if below <= 0.0:
+		return t
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(16, 16 + below)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(t)
+	t.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	return box
 
 # A name in use can't be lit (_build moves off it), so the pointer over one leaves the highlight be.
 func _hover(k: int) -> void:

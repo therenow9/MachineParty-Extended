@@ -115,7 +115,7 @@ func _on_controls(controls: Node) -> void:
 		stepper = _stepper_script.new()
 		stepper.name = STEPPER_NAME
 		controls.add_child(stepper)
-	stepper.hats = catalog.HATS
+	stepper.hats = catalog.GAME_HATS + catalog.HATS
 	stepper.colors = catalog.COLORS.keys()
 
 func _on_selection(selection: Node) -> void:
@@ -125,6 +125,7 @@ func _on_selection(selection: Node) -> void:
 		picker.name = PICKER_NAME
 		selection.add_child(picker)
 	picker.hats = catalog.HATS
+	picker.game_hats = catalog.GAME_HATS
 	picker.glasses = catalog.GLASSES
 	picker.no_glasses_hats = catalog.NO_GLASSES_HATS
 	picker.colors = catalog.COLORS

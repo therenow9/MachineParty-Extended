@@ -15,13 +15,17 @@ var persist := true
 var path := ""
 var _keep_original := false
 
-# The spinners make only A-Z; anything else (the game's "P1", vanilla's "P-1") is a default.
+# The spinners make A-Z and blanks, a run of blanks between letters one space (name_panel's
+# shown_name), so a name never starts or ends on a space nor holds two in a row. Anything else
+# (the game's "P1", vanilla's "P-1") is a default.
 static func is_saveable(n) -> bool:
 	if not (n is String) or n.length() < 1 or n.length() > MAX_LETTERS:
 		return false
+	if n.begins_with(" ") or n.ends_with(" ") or n.contains("  "):
+		return false
 	for i in n.length():
 		var c: int = n.unicode_at(i)
-		if c < 65 or c > 90:
+		if c != 32 and (c < 65 or c > 90):
 			return false
 	return true
 

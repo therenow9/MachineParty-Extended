@@ -7,7 +7,7 @@
 #
 #   tools/run_online.sh <roles> [--minigames=A,B|all] [--cap=S] [--limit=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>]
 #                       [--cast] [--window=<i> [--record=ddagrab:<file.mkv>|movie:<dir>/frame.png|movie:<file.avi>] [--extra=<mod dir>]]
-#                       [--restyle=<i>:<hat>,<glasses>,<suit>@<s>]... [--hold=S] [--all=<mod dir>[,...]]
+#                       [--restyle=<i>:<hat>,<glasses>,<suit>@<s>]... [--outfit=<i>:<hat>,<glasses>,<suit>]... [--hold=S] [--all=<mod dir>[,...]]
 #
 #   <roles>      the peers, host first, comma-separated: ext (Machine Party: Extended, $MP_MP8_BUILD, plus the
 #                driver) or van (the driver alone: the game's own scripts and wire). E.g. ext,van or van,van,van.
@@ -17,6 +17,8 @@
 #                peer with couch_lobby has it on peer I's player at the match's first load, every other peer the
 #                outfit peer I joined in (or the pick, if it joined after the pick and the host has couch_lobby,
 #                whose view the game's join data carries), and no peer sent an outfit to a peer without couch_lobby
+#   --outfit     peer I joins in that outfit (the game's join data, which every peer reads; no mod needed).
+#                Not checked: each peer's OUTFITS lines show what its lobby slots and its match hold
 #   --hold       the host waits that many seconds more once everyone is seated, before it starts
 #   --minigames  the playlist, by Globals.MinigameIdentifier name, 1 round each; all = the custom-game list.
 #                The game picks their order at random
@@ -93,6 +95,7 @@ take=""
 extra=()
 all=()
 declare -A restyle=()
+declare -A join_outfit=()
 hold_extra=0
 for a in "$@"; do
   case "$a" in
@@ -106,6 +109,7 @@ for a in "$@"; do
     --record=ddagrab:*.mkv|--record=movie:*/frame.png|--record=movie:*.avi) take="${a#--record=}" ;;
     --hold=*) hold_extra="${a#--hold=}"; [[ "$hold_extra" =~ ^[0-9]+$ ]] || die "--hold: seconds, not '$hold_extra'" ;;
     --restyle=*) r="${a#--restyle=}"; [[ "$r" =~ ^([0-7]):([a-z0-9_]*,[a-z0-9_]*,[a-z0-9_]+)@([0-9.]+)$ ]] || die "--restyle: <i>:<hat>,<glasses>,<suit>@<seconds>, not '$r'"; restyle[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}@${BASH_REMATCH[3]}" ;;
+    --outfit=*) r="${a#--outfit=}"; [[ "$r" =~ ^([0-7]):([a-z0-9_]*,[a-z0-9_]*,[a-z0-9_]+)$ ]] || die "--outfit: <i>:<hat>,<glasses>,<suit>, not '$r'"; join_outfit[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}" ;;
     --all=*) IFS=, read -ra all <<< "${a#--all=}"; for e in "${all[@]}"; do [ -f "$e/mod.json" ] || die "--all: not a mod folder: '$e'"; done ;;
     --extra=*) IFS=, read -ra extra <<< "${a#--extra=}"; for e in "${extra[@]}"; do [ -f "$e/mod.json" ] || die "--extra: not a mod folder: '$e'"; done ;;
     --record=*) die "--record: ddagrab:<file.mkv>, movie:<dir>/frame.png or movie:<file.avi>, not '${a#--record=}'" ;;
@@ -261,6 +265,7 @@ for i in "${!roles[@]}"; do
   [ -n "$spoof" ] && [ "${roles[$i]}" = van ] && net="$net;spoof_tag=$spoof"
   [ -n "$cap" ] && net="$net;cap=$cap"
   [ -n "$cast" ] && net="$net;outfit=${outfits[$i]}"
+  [ -n "${join_outfit[$i]:-}" ] && net="$net;outfit=${join_outfit[$i]}"
   [ -n "${restyle[$i]:-}" ] && net="$net;restyle=${restyle[$i]}"
   args=(--headless)
   if [ "$i" = "$window" ]; then

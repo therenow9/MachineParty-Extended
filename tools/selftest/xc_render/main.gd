@@ -12,28 +12,29 @@ const HAT_GIB_SCENE := "res://prefabs/managed_props/hat_gib.tscn"
 const SYNC_NAME := "XcSuitSync"
 # This batch: ours, then the item it is judged against (a candidate is judged
 # against the item it would replace).
-const PAIRS := [["xc_snow_glasses", "sunglasses"]]
+const PAIRS := [["xc_pirate_hat", "tophat"], ["xc_beat_glasses", "sunglasses"]]
 # A hat and glasses worn together, where the two could clip.
-const COMBOS := [["traffic_cone", "xc_snow_glasses"], ["xc_pharaoh_headdress", "xc_snow_glasses"], ["xc_trapper_hat", "xc_snow_glasses"],
-	["xc_football_helmet", "xc_snow_glasses"], ["xc_turban", "xc_snow_glasses"], ["xc_army_helmet", "xc_snow_glasses"]]
+const COMBOS := [["xc_pirate_hat", "xc_beat_glasses"]]
 # Other builds of an item in CANDIDATES_DIR, never shipped: generated with
 # --out, or a rework's shipped build copied there as <id>_before. Candidate id,
 # the item it stands in for.
 const CANDIDATES := []
 const CANDIDATES_DIR := "candidates"
-const YAWS := [0, 45, 180]
+const YAWS := [0, 45, 180, 315]
 # Every pair's items also shot with the whole character this many pixels tall,
 # to judge them from a distance: about the 8-seat lobby's and a split-screen
 # view's (estimated, not measured in those scenes).
 const FAR := [240, 120]
 const FAR_YAWS := [0, 45]
-const GIB_HATS := []
+const GIB_HATS := ["xc_pirate_hat"]
 const GIB_SHOTS := [0.15, 0.4]
 const GIB_REST := 4.0
 # The suit lineup and its shade candidates. Colours already picked are shot once,
 # at their shipped shade; those in NEW are shot at each of their candidates.
 const SUITS := false
 const NEW := {}
+# Whole characters in an outfit: hat, glasses ("" for none), suit.
+const OUTFITS := [["xc_pirate_hat", "", "xc_charcoal"], ["xc_pirate_hat", "xc_beat_glasses", "green"], ["", "xc_beat_glasses", "red"]]
 
 var fails := 0
 var out: FileAccess
@@ -84,6 +85,7 @@ func _run() -> void:
 	await _timing(seat.assigner)
 	await _items(seat)
 	await _gibs(seat)
+	await _outfits(seat)
 	if SUITS:
 		await _suits(seat)
 	await _scene_change(seat.assigner)
@@ -292,6 +294,37 @@ func _lowest(holder: Node3D) -> float:
 			y = minf(y, p.y)
 	return y
 
+func _outfits(seat: Dictionary) -> void:
+	say("\n=== outfits")
+	var a = seat.assigner
+	var vp: Viewport = seat.viewport
+	if vp is SubViewport:
+		vp.size = Vector2i(512, 512)
+	var body := _body(a)
+	for o in OUTFITS:
+		a.remove_hat()
+		a.remove_glasses()
+		if o[0] != "":
+			a.assign_hat(o[0])
+		if o[1] != "":
+			a.assign_glasses(o[1])
+		a.assign_suit_color(o[2])
+		await frames(2)
+		say("outfit %s+%s+%s" % o)
+		var box := body.merge(_frame(a.bone_attachment_hat, a.bone_attachment_glasses.global_position))
+		await _shoot(seat.camera, vp, box, "outfit_%s+%s+%s" % o, [0, 45, 180])
+	a.remove_hat()
+	a.remove_glasses()
+	a.assign_suit_color("red")
+
+# The seated body from its bones.
+func _body(a) -> AABB:
+	var skel: Skeleton3D = a.get_parent()
+	var body := AABB(skel.global_transform * skel.get_bone_global_pose(0).origin, Vector3.ZERO)
+	for b in skel.get_bone_count():
+		body = body.expand(skel.global_transform * skel.get_bone_global_pose(b).origin)
+	return body.grow(body.get_longest_axis_size() * 0.08)
+
 # Every suit in the lobby's live list, then each of ours at three candidate
 # shades through the real recolor path: a fresh recolor (its own cache) and a
 # one-colour table on the seat's XcSuitSync.
@@ -301,11 +334,7 @@ func _suits(seat: Dictionary) -> void:
 	var vp: Viewport = seat.viewport
 	if vp is SubViewport:
 		vp.size = Vector2i(512, 512)
-	var skel: Skeleton3D = a.get_parent()
-	var body := AABB(skel.global_transform * skel.get_bone_global_pose(0).origin, Vector3.ZERO)
-	for b in skel.get_bone_count():
-		body = body.expand(skel.global_transform * skel.get_bone_global_pose(b).origin)
-	body = body.grow(body.get_longest_axis_size() * 0.08)
+	var body := _body(a)
 	for color in seat.controls.get_script().get_script_constant_map().get("suit_colors", []):
 		say("suit vanilla %s" % color)
 		a.assign_suit_color(color)

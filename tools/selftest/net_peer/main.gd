@@ -40,6 +40,16 @@ var _last_outfits := ""
 var _match_outfits := false
 # Long enough for the host's initialize and every client's sequence to land, even with 8 peers.
 const PROBE_MS := 8000
+var _net_at := 0
+# Debris Platforms' cube positions on every peer, twice a second with the Unix time, for comparing
+# each client's cubes with the host's after the run, at matching times.
+var _cubes_at := 0
+# Host: per frame, whether the last physics frame sent each active cube, split by whether it moved 1 mm
+# or more in the last 0.5 s; summed into each NET line as rest_sent and move_sent.
+var _sent := [0, 0, 0, 0]
+var _rest_ref := {}
+var _rest_ref_at := 0
+var _net_last := 0
 
 func say(msg: String) -> void:
 	if out == null:
@@ -347,13 +357,90 @@ func _watch() -> void:
 		elif _probe_at > 0 and Time.get_ticks_msec() >= _probe_at:
 			_probe_at = 0
 			_probe(mg)
-		elif _playing and cfg.has("cap") and Time.get_ticks_msec() - _load_ms > int(cfg["cap"]) * 1000:
+		if _playing and multiplayer.is_server() and mg.get("junk_handler") != null and Time.get_ticks_msec() >= _net_at:
+			_net_upload(mg)
+		if _playing and mg.get("junk_handler") != null and Time.get_ticks_msec() >= _cubes_at:
+			_cubes_snapshot(mg)
+		if _playing and multiplayer.is_server() and mg.get("junk_handler") != null:
+			_sent_sample(mg.junk_handler)
+		if _playing and cfg.has("cap") and Time.get_ticks_msec() - _load_ms > int(cfg["cap"]) * 1000:
 			_ended = true
 			finish("capped %s" % key)
+
+# The host's upload once a second, over ENet's own counter (pop_statistic resets it), with Debris Platforms'
+# cubes out, whose transforms the host sends every peer each physics tick. It reads ENet's counter (the debug
+# lobby's transport); play over Steam carries the same payload on another transport.
+func _net_upload(mg) -> void:
+	_net_at = Time.get_ticks_msec() + 1000
+	var peer := multiplayer.multiplayer_peer
+	if not (peer is ENetMultiplayerPeer) or peer.host == null:
+		return
+	var sent: int = peer.host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+	if _net_last == 0:
+		_net_last = Time.get_ticks_msec()
+		return
+	var secs: float = (Time.get_ticks_msec() - _net_last) / 1000.0
+	_net_last = Time.get_ticks_msec()
+	var cubes := -1
+	var h = mg.get("junk_handler")
+	if h != null:
+		cubes = h.junk_instances.values().filter(func(c): return is_instance_valid(c) and c.active).size()
+	say("NET up=%.1f KB/s peers=%d cubes=%d rest_sent=%d/%d move_sent=%d/%d" % [sent / 1024.0 / secs, multiplayer.get_peers().size(), cubes,
+		_sent[0], _sent[1], _sent[2], _sent[3]])
+	_sent = [0, 0, 0, 0]
+
+func _sent_sample(h) -> void:
+	var ms = h.get("mp8_junk_sent_ms")
+	if not (ms is Dictionary) or ms.is_empty():
+		return
+	var last: int = ms.values().max()
+	var now := Time.get_ticks_msec()
+	var renew := now >= _rest_ref_at
+	for k in h.junk_instances:
+		var c = h.junk_instances[k]
+		if not (is_instance_valid(c) and c.active):
+			_rest_ref.erase(k)
+			continue
+		var p: Vector3 = c.global_position
+		if _rest_ref.has(k):
+			var i := 0 if p.distance_to(_rest_ref[k]) < 0.001 else 2
+			_sent[i + 1] += 1
+			if ms.get(k, -1) == last:
+				_sent[i] += 1
+		if renew or not _rest_ref.has(k):
+			_rest_ref[k] = p
+	if renew:
+		_rest_ref_at = now + 500
+
+func _cubes_snapshot(mg) -> void:
+	_cubes_at = Time.get_ticks_msec() + 500
+	var h = mg.get("junk_handler")
+	var parts := PackedStringArray()
+	for k in h.junk_instances:
+		var c = h.junk_instances[k]
+		if is_instance_valid(c) and c.active and c.visible:
+			var o: Vector3 = c.global_position
+			parts.append("%d:%.3f,%.3f,%.3f" % [k, o.x, o.y, o.z])
+	say("CUBES u=%.3f %s" % [Time.get_unix_time_from_system(), " ".join(parts)])
+
+# What each player model wears against its presence's suit colour; "fallback" is the game's blue on a colour
+# that isn't blue, which is what a name the assigner doesn't know looks like when nothing recolours it.
+func _probe_suits(mg) -> void:
+	var parts := PackedStringArray()
+	for m in mg.find_children("*", "", true, false):
+		if not (m.get("customization_assigner") is CustomizationAssigner) or m.get("player_presence") == null:
+			continue
+		var a: CustomizationAssigner = m.customization_assigner
+		var tex = a.character_material.albedo_texture if a.character_material != null else null
+		var blue: bool = tex != null and (tex == a.suit_texture_blue or tex == a.suit_texture_cutoff_blue)
+		parts.append("%d:%s/%s%s" % [m.player_presence.network_id, m.player_presence.customization[2], a.assigned_suit_color,
+			" fallback" if blue and a.assigned_suit_color != "blue" else ""])
+	say("SUITS %s" % " ".join(parts))
 
 # What each peer's own copy of an Extended minigame holds after its start, for the runner to compare with the
 # host's: relay calls the host sends from initialize() run inside the last client's player_loaded RPC.
 func _probe(mg) -> void:
+	_probe_suits(mg)
 	match Globals.MinigameIdentifier.keys()[Globals.current_minigame_identifier]:
 		"ManufactureGun":
 			var empties: int = mg.empty_desk_array.filter(func(d): return d != null and is_instance_valid(d) and not d.is_queued_for_deletion()).size()

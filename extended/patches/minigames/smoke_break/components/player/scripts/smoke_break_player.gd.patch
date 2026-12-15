@@ -1,17 +1,20 @@
 diff --git a/minigames/smoke_break/components/player/scripts/smoke_break_player.gd b/minigames/smoke_break/components/player/scripts/smoke_break_player.gd
 --- a/minigames/smoke_break/components/player/scripts/smoke_break_player.gd
 +++ b/minigames/smoke_break/components/player/scripts/smoke_break_player.gd
-@@ -27,6 +27,9 @@ var manager: SmokeBreakMinigame
+@@ -27,6 +27,12 @@ var manager: SmokeBreakMinigame
  var player_presence: PlayerPresence
  
  var active_player_seat_index = 0
 +# [MP8] Death animation for seats 4-7, picked by the minigame from the nearest original seat.
 +# Empty for the game's four seats, which use anim_handler's match.
 +var mp8_death_anim: String = ""
++# [MP8] The name tag's size above 4 players
++const MP8_TAG_SCALE: float = 0.8
++var _mp8_tag_small: bool = false
  
  var camera_offset_parent: Node3D
  var default_camera_position: Vector3
-@@ -313,6 +316,20 @@ func setup_rpc(_position: Vector3, _rotation: Vector3, _seat_index: int):
+@@ -313,6 +319,26 @@ func setup_rpc(_position: Vector3, _rotation: Vector3, _seat_index: int):
  	active_player_seat_index = _seat_index
  
  
@@ -27,6 +30,12 @@ diff --git a/minigames/smoke_break/components/player/scripts/smoke_break_player.
 +	# [MP8] anim_handler's match covers seats 0-3 only, so seats 4-7 would play "". The fourth
 +	# argument has a default; with 4 players or fewer it is empty and the game's match applies.
 +	mp8_death_anim = _mp8_death_anim
++
++	# [MP8] Above 4 players every tag is smaller: at 7 and 8, 7-letter names overlap their
++	# neighbours' at full size. Every peer runs this RPC, so all screens match.
++	if PlayerManager.player_presences.size() > 4 and not _mp8_tag_small:
++		_mp8_tag_small = true
++		player_name_label.pixel_size *= MP8_TAG_SCALE
 +
 +
  

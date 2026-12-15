@@ -1,0 +1,26 @@
+diff --git a/minigames/green_pea/components/player/green_pea_player.gd b/minigames/green_pea/components/player/green_pea_player.gd
+--- a/minigames/green_pea/components/player/green_pea_player.gd
++++ b/minigames/green_pea/components/player/green_pea_player.gd
+@@ -53,6 +53,11 @@ var preventing_eat_spam = false
+ var is_finished = false
+ var is_dead = false
+ 
++# [MP8] Server only, set by the coach handler when the coach catches this player, at any count with every peer
++# on Extended: from the catch on no bite counts, the catching one included (it lands 0.23 s after the press),
++# so the shot always kills.
++var mp8_caught: bool = false
++
+ var player_presence: PlayerPresence
+ var active: bool = false
+ 
+@@ -199,6 +204,10 @@ func try_fork_in_mouth_rpc():
+ 
+ 	await get_tree().create_timer(0.23, false).timeout
+ 
++	if multiplayer.is_server() and mp8_caught:
++		not_finished_eating_rpc.rpc()
++		return
++
+ 	if multiplayer.is_server():
+ 
+ 		num_of_peas_eaten += num_of_peas_on_fork
