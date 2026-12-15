@@ -9,6 +9,8 @@ extends Node
 #                                      MP8_PACE=<s> previews a pace per insert,
 #                                      MP8_BEEP=semitone|major|whole a name-tag beep rising per tube
 #   MP8_RENDER=intro:outro              the build's own intro, then the session end's camera move over the rack
+#   MP8_RENDER=intro:ending             the session end's text screen with every player ranked, each named with 7
+#                                      wide letters, shot as the screen shows it and as the room's camera sees it
 #   MP8_RENDER=intro:dump               the same, and the rack panel and every mesh over its slot block to panel.json
 #   MP8_RENDER=intro:explore            the same, and at the 5th insert the camera pulled back and panned, the racks logged
 #   MP8_RENDER=snap[:<every s>[:<count>]]  a shot every 1.5 s (40 shots) from the first minigame's load, or from the
@@ -605,6 +607,9 @@ func _on_intro_ready() -> void:
 		_build(_intro, PlayerManager.player_presences.size())
 	if OS.get_environment("MP8_PACE") != "":
 		_intro.anim_scientist_ik.animation_started.connect(_on_ik_animation)
+	if _rack == "ending":
+		_ending.call_deferred()
+		return
 	_film_intro.call_deferred()
 
 # compact: one block, a plain plate, 8 half-height bars and a 2x4 grid of half-size sockets; the arm at half size.
@@ -900,6 +905,35 @@ func _outro() -> void:
 	_intro.visual_parent_scientist_hand.visible = false
 	_intro.anim_intermission_cam.play("outro")
 	say("outro at frame %d" % Engine.get_frames_drawn())
+
+# The session end's text with every seat ranked in seat order: the end screen's own RPC, called on this
+# peer only. Each name is 7 letters, the most a local name has, and wide.
+func _ending() -> void:
+	var se = _intro.intermission_manager.screen_session_end
+	var ids: Array = PlayerManager.player_presences.keys()
+	for i in ids.size():
+		PlayerManager.player_presences[ids[i]].network_name = "WM%dWMWM" % (i + 1)
+		if OS.get_environment("MP8_LONG_NAMES") != "":
+			PlayerManager.player_presences[ids[i]].network_name = "SteamPlayerName%d_LONG" % (i + 1)
+	var losers: Array[int] = []
+	for i in range(1, ids.size()):
+		losers.append(ids[i])
+	se.set_session_end_data(ids[0], losers, 0, 0, false)
+	# Mid-intro the ready-up screen is drawn over the end screen; the end screen goes on top.
+	var parent: Control = se.session_end_parent
+	parent.get_parent().move_child(parent, -1)
+	var screen: Viewport = parent.get_viewport()
+	for i in 34:
+		await get_tree().create_timer(1.0).timeout
+		await RenderingServer.frame_post_draw
+		for k in se.lines.size():
+			var l = se.lines[k]
+			if l.label.text != "":
+				say("t%02d line %d '%s' text %d of %d px" % [i, k, l.label.text, int(l.label.get_minimum_size().x), int(l.label.size.x)])
+		screen.get_texture().get_image().save_png(_dir.path_join("ending_screen_%02d.png" % i))
+		await shot("ending_room_%02d" % i)
+	_done = true
+	say("DONE")
 
 # Mid-intro, the fill light's energy and (stack) the camera's pull-back, one shot each.
 func _sweep() -> void:

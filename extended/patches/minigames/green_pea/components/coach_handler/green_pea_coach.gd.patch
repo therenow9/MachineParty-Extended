@@ -68,7 +68,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
  	if multiplayer.is_server():
  		pause_eating_for_players(seat_position_to_shoot)
  
-@@ -86,7 +139,342 @@ func shoot_player(seat_position_to_shoot: int):
+@@ -86,15 +139,357 @@ func shoot_player(seat_position_to_shoot: int):
  
  	execution_finished.emit()
  
@@ -387,9 +387,11 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	speaker_drone.stop()
 +	speaker_shoot.play()
 +
++	# [MP8] A plate emptied before the bang is safe: the coach fires, but no death and no blood. The game executes
++	# a finished player too, and their `put_away_fork` sits them back up under the blood.
 +	if multiplayer.is_server():
 +		for player in players:
-+			if player and player.player_seat_position == seat_position_to_shoot:
++			if player and player.player_seat_position == seat_position_to_shoot and not player.is_finished:
 +				player.execute_rpc.rpc()
 +
 +	for player: GreenPeaPlayer in player_spawn_parent.get_children():
@@ -399,6 +401,8 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +			anim_gun_fire.play("shoot")
 +			shaker_camera.force_stop_shake()
 +			shaker_camera.play_shake()
++			if player.is_finished:
++				continue
 +			# [MP8] The stock array has 4 entries; the minigame extends it to 8. If that failed, skip the
 +			# decal rather than error out before `blood_decal_parent` is shown.
 +			if seat_position_to_shoot < decals_by_seat_index.size():
@@ -407,12 +411,30 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +					dec.visible = true
 +			player.blood_decal_parent.visible = true
 +
-+# The game's gun_shot_visuals, for a mixed room.
++# The game's gun_shot_visuals, for the game's rules (1-4, or a mixed room). With every peer on Extended a plate
++# emptied before the bang is safe, as above; a mixed room is untouched.
 +func _mp8_game_gun_shot_visuals(seat_position_to_shoot: int):
  	await get_tree().create_timer(0.93, false).timeout
  	deagle_slide_back()
  	speaker_drone.stop()
-@@ -106,14 +494,49 @@ func gun_shot_visuals(seat_position_to_shoot: int):
+ 	speaker_shoot.play()
+ 
++	var spare: bool = NetworkManager.mp8_room_all_extended()
++
+ 	if multiplayer.is_server():
+ 		for player in players:
+-			if player and player.player_seat_position == seat_position_to_shoot:
++			if player and player.player_seat_position == seat_position_to_shoot and not (spare and player.is_finished):
+ 				player.execute_rpc.rpc()
+ 
+ 	for player: GreenPeaPlayer in player_spawn_parent.get_children():
+@@ -102,18 +497,55 @@ func gun_shot_visuals(seat_position_to_shoot: int):
+ 			anim_gun_fire.play("shoot")
+ 			shaker_camera.force_stop_shake()
+ 			shaker_camera.play_shake()
++			if spare and player.is_finished:
++				continue
+ 			decals_by_seat_index[seat_position_to_shoot].visible = true
  			player.blood_decal_parent.visible = true
  
  func pause_eating_for_players(position_being_shot: int):

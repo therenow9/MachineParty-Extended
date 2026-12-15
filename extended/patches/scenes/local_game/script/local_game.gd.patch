@@ -1,7 +1,7 @@
 diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/local_game.gd
 --- a/scenes/local_game/script/local_game.gd
 +++ b/scenes/local_game/script/local_game.gd
-@@ -61,12 +61,29 @@ var can_check_for_connect_requests = false
+@@ -61,12 +61,31 @@ var can_check_for_connect_requests = false
  
  signal game_session_ended()
  
@@ -15,10 +15,12 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
 +# dictionaries; no online state enters this path.
 +const MP8_MINIGAME_SCORE_SCALE: Dictionary = {
 +	Globals.MinigameIdentifier.DuckHunt: 0.5,
-+	Globals.MinigameIdentifier.ExplodingCollarRace: 0.75,
++	Globals.MinigameIdentifier.ExplodingCollarRace: 0.9,
++	Globals.MinigameIdentifier.SmokeBreak: 0.45,
++	Globals.MinigameIdentifier.GreenPea: 0.75,
 +}
 +const MP8_MINIGAME_SCORE_SCALE_BY_COUNT: Dictionary = {
-+	Globals.MinigameIdentifier.DuckHunt: {6: 0.8},
++	Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.7},
 +}
 +
  func _ready() -> void :
@@ -31,7 +33,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	setup_scores()
  
  	intermission_manager.game = self
-@@ -78,6 +95,7 @@ func _ready() -> void :
+@@ -78,6 +97,7 @@ func _ready() -> void :
  	register_effects()
  	get_tree().get_root().connect("size_changed", _viewport_size_changed)
  	_viewport_size_changed()
@@ -39,7 +41,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	PauseMenu.show_quit_to_menu = true
  	PauseMenu.set_can_activate(true)
-@@ -92,16 +110,60 @@ func _ready() -> void :
+@@ -92,16 +112,60 @@ func _ready() -> void :
  
  func _exit_tree() -> void :
  
@@ -100,7 +102,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  func generate_session_playlist():
  
-@@ -176,6 +238,8 @@ func show_score():
+@@ -176,6 +240,8 @@ func show_score():
  	intermission_manager.screen_score.check_to_show_score()
  
  func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: bool, _total_rounds: int = -1, ):
@@ -109,7 +111,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	Globals.current_minigame_identifier = minigame_identifier
  
-@@ -192,11 +256,17 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
+@@ -192,11 +258,17 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
  
  		minigame.minigame_loaded.disconnect(_on_minigame_loaded)
  		minigame.minigame_ready.disconnect(_on_minigame_ready)
@@ -127,7 +129,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	var minigame_instance = minigame_scene.instantiate()
  	minigame = minigame_instance
  
-@@ -206,12 +276,16 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
+@@ -206,12 +278,16 @@ func load_minigame(minigame_identifier: Globals.MinigameIdentifier, _is_round: b
  	minigame.player_scores_finalized.connect(_on_minigame_player_score_finalized)
  
  	GameManager.current_minigame_identifier = minigame_identifier
@@ -145,7 +147,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	if not more_rounds:
  		for k in game_score_by_network_id.keys():
-@@ -223,6 +297,7 @@ func update_scores(more_rounds: bool):
+@@ -223,6 +299,7 @@ func update_scores(more_rounds: bool):
  
  @rpc("authority", "call_local", "reliable")
  func clear_minigame_rpc(was_cutscene_minigame: bool):
@@ -153,7 +155,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	MusicManager.filter_controller.begin_shift(MusicManager.filter_controller.effect_low_pass.cutoff_hz, 300, 0)
  
-@@ -299,8 +374,12 @@ func _on_minigame_loaded(_network_id: int):
+@@ -299,8 +376,12 @@ func _on_minigame_loaded(_network_id: int):
  	capture_input = false
  
  func _on_minigame_ready(_network_id: int):
@@ -168,7 +170,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	state_machine.transition_to_rpc(&"MinigameStart")
  	minigame.initialize(
  		session_current_minigame_round, 
-@@ -308,14 +387,44 @@ func _on_minigame_ready(_network_id: int):
+@@ -308,14 +389,48 @@ func _on_minigame_ready(_network_id: int):
  		total_score_by_network_id
  	)
  
@@ -190,7 +192,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
 +	if not NetworkManager.mp8_room_extended():
 +		round_score_by_network_id[_network_id] += (_score * score_multiplier)
 +		return
-+	round_score_by_network_id[_network_id] += int(_score * score_multiplier * _mp8_score_scale())
++	round_score_by_network_id[_network_id] += mp8_scaled_points(_score * score_multiplier, _mp8_score_scale())
  
  func _on_minigame_player_score_finalized(player_scores):
 -
@@ -207,12 +209,16 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	for network_id in player_scores.keys():
  		if round_score_by_network_id.has(network_id):
 -			round_score_by_network_id[network_id] += player_scores[network_id] * score_multiplier
-+			round_score_by_network_id[network_id] += int(player_scores[network_id] * score_multiplier * _mp8_score_scale())
++			round_score_by_network_id[network_id] += mp8_scaled_points(player_scores[network_id] * score_multiplier, _mp8_score_scale())
 +
 +func _mp8_score_scale() -> float:
 +	var identifier = Globals.current_minigame_identifier
 +	var by_count: Dictionary = MP8_MINIGAME_SCORE_SCALE_BY_COUNT.get(identifier, {})
-+	return float(by_count.get(PlayerManager.player_presences.size(), MP8_MINIGAME_SCORE_SCALE.get(identifier, 1.0)))
++	return float(by_count.get(NetworkManager.mp8_latched_player_count(), MP8_MINIGAME_SCORE_SCALE.get(identifier, 1.0)))
++
++# [MP8] As game.gd's: float error snapped off before int(), so 170 * 0.7 (118.99999...) scores 119.
++static func mp8_scaled_points(points: float, scale: float) -> int:
++	return int(snappedf(points * scale, 0.001))
  
  func _on_score_screen_finished():
  

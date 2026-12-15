@@ -724,6 +724,12 @@ func _dress_presences() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var outfits: Array = _outfits.roll(presences.size(), _pools["hats"], _pools["glasses"], _pools["colors"], _pools["no_glasses_hats"], rng)
+	# PT_OUTFITS="hat,glasses,suit;..." in the environment dresses the seats in turn in place of the roll, for an item's renders.
+	var forced: PackedStringArray = OS.get_environment("PT_OUTFITS").split(";", false)
+	for i in mini(forced.size(), outfits.size()):
+		var f: PackedStringArray = forced[i].split(",")
+		if f.size() == 3:
+			outfits[i] = [f[0], f[1], f[2]]
 	var picks: Dictionary = _loader.registry("couch_lobby").get("glasses", {})
 	_rolled.clear()
 	var lines: Array = []
@@ -2208,17 +2214,18 @@ func _check_table_catches(mg, n: int) -> void:
 			await _table_across_catch(mg, [4, 1])
 		await _table_double_late(mg)
 	else:
-		# At 4 the game's own catch: the race was the game's too, and Extended fixes it in an all-Extended room.
+		# At 4 the game's own catch: the race is the game's too, and Extended settles it in an all-Extended room.
 		if n == 5 or n == 4:
 			await _table_ready_up_bite(mg, 0)
-		if n == 4:
-			await _table_catching_last_bite(mg)
+			await _table_bite_after_shot(mg, 1)
 		await _table_instant_catch(mg, [2] if n == 5 else [])
+	# Last: a finish takes a seat out of the rows above.
+	await _table_catching_last_bite(mg)
 
 func _table_single_catch(mg, prefer: Array) -> void:
 	var w := {}
 	_table_watch(mg, prefer, w)
-	var g: Dictionary = await _table_glance(mg, 1.0, 1, true, prefer, true)
+	var g: Dictionary = await _table_glance(mg, 1.0, 1, true, prefer)
 	if not g["ok"]:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for one catch", false, g)
@@ -2230,7 +2237,6 @@ func _table_single_catch(mg, prefer: Array) -> void:
 	var after: float = (deaths[0][1] - g["t0"]) / 1000.0 if deaths.size() > 0 else -1.0
 	ok("Table Manners: the one catch is shot alone when the glance ends (%.2f s after the press; the game's instant shot is 2.0 s)" % after,
 		deaths.map(func(d): return d[0]) == g["ids"] and after > 2.6 and after < 3.6, [deaths, g["ids"]])
-	_table_shot_not_finished(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
 	var b: Array = w["bangs"]
 	ok("Table Manners: the lone shot at seat %d, a borrowed aim, passes within %.2f m of that player's head" % [prefer[0], TABLE_AIM_MISS],
 		g["seats"] == prefer and b.size() == 1 and b[0]["miss"] < TABLE_AIM_MISS, [g["seats"], b])
@@ -2335,7 +2341,7 @@ func _table_instant_catch(mg, prefer: Array = []) -> void:
 	var w := {}
 	if not prefer.is_empty():
 		_table_watch(mg, prefer, w)
-	var g: Dictionary = await _table_glance(mg, 3.0, 2, false, prefer, not prefer.is_empty())
+	var g: Dictionary = await _table_glance(mg, 3.0, 2, false, prefer)
 	if not g["ok"]:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for the game's catch", false, g)
@@ -2346,7 +2352,6 @@ func _table_instant_catch(mg, prefer: Array = []) -> void:
 		g["exec1"] and deaths.map(func(d): return d[0]) == g["ids"].slice(0, 1), [g, deaths])
 	if prefer.is_empty():
 		return
-	_table_shot_not_finished(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
 	var b: Array = w["bangs"]
 	ok("Table Manners: at seat %d, the game's own aim moved down the table, the shot within %.2f m of its head, no head within %.2f m of the muzzle" % [prefer[0], TABLE_AIM_MISS, TABLE_GUN_CLEAR],
 		g["seats"].slice(0, 1) == prefer and b.size() == 1 and b[0]["miss"] < TABLE_AIM_MISS and b[0]["clear"] > TABLE_GUN_CLEAR, [g["seats"], b])
@@ -2395,9 +2400,9 @@ func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array =
 	out["ok"] = true
 	return out
 
-# Table Manners in a room where every player runs Extended: once the coach catches a player no bite of theirs
-# counts, so the shot always kills. At 5 nobody is frozen at the catch: the caught player presses the plate's last bite during the
-# coach's 2 s ready-up, and the shot must still leave them dead, not finished.
+# Table Manners in a room where every player runs Extended: whichever lands first, the plate's last bite or
+# the bullet, decides. At 1-5 the caught player is not frozen through the coach's 2.03 s from the catch to the
+# bang (the ready-up, then MP8_FIRE_AT): a last bite pressed 0.9 s in lands first, one pressed 1.9 s in lands after.
 func _table_ready_up_bite(mg, seat: int) -> void:
 	var g: Dictionary = await _table_glance(mg, 3.0, 1, true, [seat])
 	if not g["ok"]:
@@ -2408,27 +2413,65 @@ func _table_ready_up_bite(mg, seat: int) -> void:
 	if is_instance_valid(p):
 		_table_set_last_bite(p)
 		p.try_fork_in_mouth_rpc.rpc()
-	await _table_deaths(mg, 1, 4.0)
-	_table_shot_not_finished(mg, g["ids"][0], "a bite pressed 0.9 s into the ready-up was the plate's last")
+	await get_tree().create_timer(2.0).timeout
+	_table_finished_safe(mg, g["ids"][0], "a bite pressed 0.9 s into the ready-up was the plate's last")
 
-# The game's catch with no aim rows (the game's seats): the catching bite empties the plate.
+func _table_bite_after_shot(mg, seat: int) -> void:
+	var g: Dictionary = await _table_glance(mg, 3.0, 1, true, [seat])
+	if not g["ok"]:
+		ok("Table Manners at %d: a glance to force for a bite after the bang" % mg.player_characters.size(), false, g)
+		return
+	var p = mg.player_characters.get(g["ids"][0])
+	await get_tree().create_timer(1.9).timeout
+	if is_instance_valid(p):
+		_table_set_last_bite(p)
+		p.try_fork_in_mouth_rpc.rpc()
+	await _table_deaths(mg, 1, 2.0)
+	# put_away_fork would come 0.2 s after a finish; wait past it.
+	await get_tree().create_timer(1.0).timeout
+	_table_shot_dead(mg, g["ids"][0], "a last bite pressed 1.9 s into the ready-up lands after the bang")
+
+# The catching bite empties the plate. At 1-5 the coach fires at a finished player; at 6-8 the glance ends
+# with nobody left to shoot.
 func _table_catching_last_bite(mg) -> void:
+	var n: int = mg.player_characters.size()
+	var w := {}
+	_table_watch(mg, [], w)
 	var g: Dictionary = await _table_glance(mg, 3.0, 1, false, [], true)
 	if not g["ok"]:
-		ok("Table Manners at %d: a glance to force for a catching last bite" % mg.player_characters.size(), false, g)
+		w["stop"] = true
+		ok("Table Manners at %d: a glance to force for a catching last bite" % n, false, g)
 		return
-	await _table_deaths(mg, 1, 4.0)
-	_table_shot_not_finished(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
+	var h = mg.coach_handler
+	# Past the 2.03 s bang at 1-5.
+	await get_tree().create_timer(2.5).timeout
+	_table_finished_safe(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
+	# When that was the last player eating, the round ends instead.
+	var back: bool = mg.active_players.is_empty() or await _wait(func(): return h.reading and not h.executing, 8.0)
+	w["stop"] = true
+	var bangs: int = w["bangs"].size()
+	ok("Table Manners at %d: after a catch whose plate emptied the coach reads again, %s" % [n, "no shot fired" if n >= 6 else "his one shot fired"],
+		back and bangs == (0 if n >= 6 else 1), [back, bangs])
 
 # The next bite empties the plate: a fork's worth short of all of it eaten.
 func _table_set_last_bite(p) -> void:
 	p.num_of_peas_on_fork = 5
 	p.num_of_peas_eaten = p.total_num_of_peas - 5
 
-func _table_shot_not_finished(mg, nid: int, what: String) -> void:
+func _table_finished_safe(mg, nid: int, what: String) -> void:
 	var p = mg.player_characters.get(nid)
-	var state: Array = [is_instance_valid(p) and p.is_dead, is_instance_valid(p) and p.is_finished, mg.finished_players.has(nid)]
-	ok("Table Manners at %d: %s; shot dead, not finished" % [mg.player_characters.size(), what], state == [true, false, false], ["dead, finished, in finished_players", state])
+	var v: bool = is_instance_valid(p)
+	var state: Array = [v and p.is_dead, v and p.is_finished, mg.finished_players.has(nid), v and p.blood_decal_parent.visible]
+	ok("Table Manners at %d: %s; finished and safe, no blood" % [mg.player_characters.size(), what], state == [false, true, true, false],
+		["dead, finished, in finished_players, blood", state])
+
+func _table_shot_dead(mg, nid: int, what: String) -> void:
+	var p = mg.player_characters.get(nid)
+	var v: bool = is_instance_valid(p)
+	var state: Array = [v and p.is_dead, v and p.is_finished, mg.finished_players.has(nid), v and p.blood_decal_parent.visible,
+		str(p.anim_character.assigned_animation) if v else ""]
+	ok("Table Manners at %d: %s; shot dead and fallen, not finished" % [mg.player_characters.size(), what], state == [true, false, false, true, "death_1"],
+		["dead, finished, in finished_players, blood, animation", state])
 
 # The coach reading with time left, and enough players free to press: after a shot they thaw over about 1.7 s.
 func _table_glance_ready(mg, presses: int, prefer: Array = []) -> bool:

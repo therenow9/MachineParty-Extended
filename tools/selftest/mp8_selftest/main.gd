@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.3"
+const TAG := "mp-extended-1.3.2"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -1782,7 +1782,7 @@ func _minigame_rows(nm: Node) -> void:
 		ok("server-only broadcasts, %s: a client %s" % [room, "doesn't" if extended else "sends too, as the game does"], client != extended, client)
 		_dvd_spawns(extended, room)
 		# A mixed room runs the game's check_game_end, which scores player_count (the mixed-room rows).
-		for name in (["dvd_roomba", "train_race"] if extended else []):
+		for name in (["dvd_roomba", "train_race", "junk_platform", "spine_breaker"] if extended else []):
 			var s := _guard_script(name)
 			if s == null:
 				continue
@@ -1801,6 +1801,55 @@ func _minigame_rows(nm: Node) -> void:
 		_forklift_disconnect(extended, room)
 		_forklift_lights(extended, room)
 	nm.call("mp8_unlatch_room")
+	_duck_hunt_plays()
+	_ending_lines()
+
+# The final screen's losers at 5-8 fill each line by width (here 1 px a character, 44 px of room), on three
+# lines at most: the game's padding after them stops only on line 8. Long names are cut only when needed.
+func _ending_lines() -> void:
+	var se = load("res://minigames/intermission_new/components/intermission_session_end.gd")
+	if se == null or not se.has_method("mp8_loser_lines"):
+		ok("final screen: mp8_loser_lines exists", false)
+		return
+	var w := func(t: String) -> float: return float(t.length())
+	var seven: Array = se.mp8_loser_lines(["WM2WMWM", "WM3WMWM", "WM4WMWM", "WM5WMWM", "WM6WMWM", "WM7WMWM", "WM8WMWM"], w, 44.0)
+	ok("final screen, 7 couch names: 4 and 3 to a line", seven == ["WM2WMWM  - WM3WMWM  - WM4WMWM  - WM5WMWM", "WM6WMWM  - WM7WMWM  - WM8WMWM"], seven)
+	var four: Array = se.mp8_loser_lines(["B", "C", "D", "E"], w, 44.0)
+	ok("final screen, 4 losers: 1 line", four == ["B  - C  - D  - E"], four)
+	var long_names: Array = []
+	for i in range(2, 9):
+		long_names.append("SteamPlayerName%d_LONG" % i)
+	var cut: Array = se.mp8_loser_lines(long_names, w, 44.0)
+	ok("final screen, 7 long names: cut to 11 characters, 3 lines", cut == ["SteamPlaye.  - SteamPlaye.  - SteamPlaye.", "SteamPlaye.  - SteamPlaye.  - SteamPlaye.", "SteamPlaye."], cut)
+	var mixed: Array = se.mp8_loser_lines(["WM2", "WM3", "WM4", "WM5", "WM6", "SteamPlayerName7_LONG", "Bob"], w, 44.0)
+	ok("final screen, mixed: full names, 2 lines", mixed == ["WM2  - WM3  - WM4  - WM5  - WM6", "SteamPlayerName7_LONG  - Bob"], mixed)
+	var wide: Array = se.mp8_loser_lines(["X".repeat(50), "B", "C", "D"], w, 44.0)
+	ok("final screen, one name wider than the line: cut to fit", wide == ["X".repeat(41) + ".", "B  - C  - D"], wide)
+	var three: Array = se.mp8_loser_lines(["B", "C", "D"], w, 44.0)
+	ok("final screen, 3 losers: one to a line, as the game", three == ["B", "C", "D"], three)
+	var tiny: Array = se.mp8_loser_lines(["BBBB", "CCCC", "DDDD", "EEEE", "FFFF", "GGGG", "HHHH"], w, 2.0)
+	ok("final screen, no room at all: still 3 lines", tiny == ["BBBB  - CCCC  - DDDD", "EEEE  - FFFF  - GGGG", "HHHH"], tiny)
+	# Stand-ins for the score screen's containers: rank -1 is unset, and ids under the threshold aren't listed.
+	var ucs: Array = [{"user_network_id": 5, "user_rank_value": 2}, {"user_network_id": 3, "user_rank_value": 1},
+		{"user_network_id": 9, "user_rank_value": -1}, {"user_network_id": 1, "user_rank_value": 3}]
+	var ranked: Array = se.mp8_ids_in_rank_order(ucs, 2)
+	ok("final screen, rank order: unset and under-threshold skipped", ranked == [3, 5], ranked)
+	var all_ranked: Array = se.mp8_ids_in_rank_order(ucs, 0)
+	ok("final screen, rank order at threshold 0", all_ranked == [3, 5, 1], all_ranked)
+
+# Duck Hunt is the game's 2 plays at every count, the couch's Original set loading it with 1; a
+# minigame outside the game's table keeps what it loaded.
+func _duck_hunt_plays() -> void:
+	var st = load("res://scripts/scenes/game/states/minigame_playing_state.gd")
+	if st == null or not st.has_method("mp8_total_rounds"):
+		ok("Duck Hunt plays: mp8_total_rounds exists", false)
+		return
+	var got := []
+	for n in range(1, 9):
+		got.append(st.mp8_total_rounds(Globals.MinigameIdentifier.DuckHunt, n, 1))
+	ok("Duck Hunt plays at 1-8 players, loaded with 1: 2 each", got == [2, 2, 2, 2, 2, 2, 2, 2], got)
+	var other: int = st.mp8_total_rounds(Globals.MinigameIdentifier.GreenPea, 8, 3)
+	ok("Table Manners at 8 keeps its loaded 3 rounds", other == 3, other)
 
 func _dvd_spawns(extended: bool, room: String) -> void:
 	var s := _guard_script("dvd_roomba")
@@ -2001,6 +2050,23 @@ func _firearm_rows(extended: bool, room: String) -> void:
 	seq = mg.get("item_sequence")
 	ok("Firearm Factory malformed sequence, %s: %s" % [room, "refused" if extended else "taken, as the game does"],
 		seq.is_empty() == extended, seq)
+	# Two shooters hit player 2 in the same moment: each kill_rpc ends in a death.
+	var victims: Array = []
+	var alive: Dictionary[int, ManufactureGunPlayer] = {}
+	for id in [2, 3, 4]:
+		var v: ManufactureGunPlayer = P.new()
+		victims.append(v)
+		alive[id] = v
+	mg.set("active_players", alive)
+	var scores: Dictionary[int, int] = {2: 0, 3: 0, 4: 0}
+	mg.set("player_scores", scores)
+	mg.call("_on_player_dead", 2, 3)
+	mg.call("_on_player_dead", 2, 4)
+	var got: Dictionary = mg.get("player_scores")
+	ok("Firearm Factory, one victim killed twice at once, %s: %s" % [room, "the first kill scores" if extended else "both score, as the game does"],
+		[got[3], got[4]] == ([1, 0] if extended else [1, 1]), got)
+	for v in victims:
+		v.free()
 	mg.free()
 
 # Real bays in a stand-in's tree, one player each; a bay's _ready duplicates its border mesh's material.
@@ -2104,9 +2170,12 @@ func _game_rows(nm: Node) -> void:
 	g.set("score_multiplier", 85)
 	var cases := [
 		["Duck Hunt", Globals.MinigameIdentifier.DuckHunt, 127],
-		["Exploding Collar", Globals.MinigameIdentifier.ExplodingCollarRace, 191],
-		["Table Manners", Globals.MinigameIdentifier.GreenPea, 255],
+		["Exploding Collar", Globals.MinigameIdentifier.ExplodingCollarRace, 229],
+		["Table Manners", Globals.MinigameIdentifier.GreenPea, 191],
+		["Smoke Break", Globals.MinigameIdentifier.SmokeBreak, 114],
+		["Wrong Way", Globals.MinigameIdentifier.EscalatorPit, 255],
 	]
+	_score_scale_rows()
 	for c in cases:
 		Globals.current_minigame_identifier = c[1]
 		for extended in [true, false]:
@@ -2117,8 +2186,49 @@ func _game_rows(nm: Node) -> void:
 			g.call("_on_minigame_player_scored", 7, 3)
 			ok("score, %s, %s: %d" % [c[0], room, want], g.get("round_score_by_network_id")[7] == want, g.get("round_score_by_network_id"))
 			g.set("round_score_by_network_id", _ints({7: 0}))
+			g.set("_mp8_final_scores_received", false)
 			g.call("_on_minigame_player_score_finalized", {7: 3})
 			ok("finalized score, %s, %s: %d" % [c[0], room, want], g.get("round_score_by_network_id")[7] == want, g.get("round_score_by_network_id"))
+			# A minigame that finalizes twice in a round (Wrong Way's two last players out within 2 s).
+			g.call("_on_minigame_player_score_finalized", {7: 3})
+			var twice: int = want if extended else want * 2
+			ok("finalized twice in a round, %s, %s: %s" % [c[0], room, "added once" if extended else "added twice, as the game does"],
+				g.get("round_score_by_network_id")[7] == twice, g.get("round_score_by_network_id"))
+	# Duck Hunt's scale by the count latched at the load (this headless room has fewer players), the float error
+	# snapped before truncating: 2 points at 6 are 119, as 170 * 0.7 is 118.99999... in floats.
+	Globals.current_minigame_identifier = Globals.MinigameIdentifier.DuckHunt
+	_stage(nm, true)
+	for c in [[6, 119], [5, 68]]:
+		nm.set("_mp8_players_latch", c[0])
+		g.set("round_score_by_network_id", _ints({7: 0}))
+		g.call("_on_minigame_player_scored", 7, 2)
+		ok("score, Duck Hunt, 2 points, latched at %d: %d" % c, g.get("round_score_by_network_id")[7] == c[1], g.get("round_score_by_network_id"))
+		g.set("round_score_by_network_id", _ints({7: 0}))
+		g.set("_mp8_final_scores_received", false)
+		g.call("_on_minigame_player_score_finalized", {7: 2})
+		ok("finalized score, Duck Hunt, 2 points, latched at %d: %d" % c, g.get("round_score_by_network_id")[7] == c[1], g.get("round_score_by_network_id"))
+	# The couch's handlers read the same latch; the stand-in stays out of the tree, so none of its frame code runs.
+	var couch_script := _runtime_script("couch game stand-in", "\n".join([
+		"extends \"res://scenes/local_game/script/local_game.gd\"",
+		"func _ready() -> void:\n\tpass", "func _process(_d: float) -> void:\n\tpass",
+		"func _exit_tree() -> void:\n\tpass", ""]))
+	if couch_script != null:
+		var lg: Node = couch_script.new()
+		lg.set("score_multiplier", 85)
+		for c in [[6, 119], [5, 68]]:
+			nm.set("_mp8_players_latch", c[0])
+			lg.set("round_score_by_network_id", _ints({7: 0}))
+			lg.call("_on_minigame_player_scored", 7, 2)
+			ok("couch score, Duck Hunt, 2 points, latched at %d: %d" % c, lg.get("round_score_by_network_id")[7] == c[1], lg.get("round_score_by_network_id"))
+			lg.set("round_score_by_network_id", _ints({7: 0}))
+			lg.set("_mp8_final_scores_received", false)
+			lg.call("_on_minigame_player_score_finalized", {7: 2})
+			ok("couch finalized score, Duck Hunt, 2 points, latched at %d: %d" % c, lg.get("round_score_by_network_id")[7] == c[1], lg.get("round_score_by_network_id"))
+		lg.free()
+	nm.set("_mp8_players_latch", -1)
+	for path in [GAME, "res://scenes/local_game/script/local_game.gd"]:
+		var got = (load(path) as GDScript).call("mp8_scaled_points", 170, 0.7)
+		ok("mp8_scaled_points(170, 0.7) is 119, %s" % path.get_file(), got == 119, got)
 	Globals.current_minigame_identifier = Globals.MinigameIdentifier.GreenPea
 	for extended in [true, false]:
 		var room := "Extended" if extended else "mixed"
@@ -2163,6 +2273,18 @@ func _game_rows(nm: Node) -> void:
 	g.free()
 	await _load_serial(nm, mg_script)
 	nm.call("mp8_unlatch_room")
+
+# The 5-8 scale tables, read from both scripts: each as picked, and the couch's copy equal to game.gd's.
+func _score_scale_rows() -> void:
+	var want := {Globals.MinigameIdentifier.DuckHunt: 0.5, Globals.MinigameIdentifier.ExplodingCollarRace: 0.9,
+		Globals.MinigameIdentifier.SmokeBreak: 0.45, Globals.MinigameIdentifier.GreenPea: 0.75}
+	var want_by_count := {Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.7}}
+	var online: Dictionary = (load(GAME) as GDScript).get_script_constant_map()
+	var couch: Dictionary = (load("res://scenes/local_game/script/local_game.gd") as GDScript).get_script_constant_map()
+	for key in ["MP8_MINIGAME_SCORE_SCALE", "MP8_MINIGAME_SCORE_SCALE_BY_COUNT"]:
+		var w: Dictionary = want if key == "MP8_MINIGAME_SCORE_SCALE" else want_by_count
+		ok("score scales, %s: as picked" % key, str(online.get(key)) == str(w), online.get(key))
+		ok("score scales, %s: the couch's copy equals game.gd's" % key, str(couch.get(key)) == str(online.get(key)), couch.get(key))
 
 # The real load_minigame: a later load during the cleanup's 1 s wait stops this one in an Extended room only. A
 # load that goes on instantiates its minigame and adds it to a parent outside the tree, so it never runs; a null

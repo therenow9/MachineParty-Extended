@@ -13,7 +13,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +# [MP8] The mod's tag. It travels as "mp8" in each player's join data (multiplayer_backend.gd), never in
 +# Globals.game_version, which stays vanilla's so vanilla players can join. Keep it short: the main menu
 +# corner shows mp8_full_version(), and the refusal texts cut a version past 18 characters.
-+const MP8_VERSION_TAG: String = "mp-extended-1.3"
++const MP8_VERSION_TAG: String = "mp-extended-1.3.2"
 +# [MP8] build_mpml_mod.ps1 -TestBuild compiles this line as true; the shipped build reads no dev switch.
 +const MP8_TEST_BUILD: bool = false
 +
@@ -753,7 +753,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  	if active_backend:
  
  		active_backend.free()
-@@ -269,3 +972,421 @@ func remove_player_rpc(_network_id: int):
+@@ -269,3 +972,430 @@ func remove_player_rpc(_network_id: int):
  		var player_info = active_backend.connected_players[_network_id]
  		active_backend.disconnected_players[_network_id] = player_info
  		active_backend.connected_players.erase(_network_id)
@@ -858,6 +858,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +var _mp8_room_latch: int = -1   # -1 live, 0 mixed, 1 Extended
 +var _mp8_rules_latch: int = -1  # -1 live, 0 the game's rules, 1 Extended's
 +var _mp8_rules_from_host: int = -1  # a client's copy of the host's rules for the next load, -1 none
++var _mp8_players_latch: int = -1  # the player count at the latch, -1 live
 +
 +# A client counting players for itself could disagree with the host when someone leaves during the load,
 +# so the host sends its rules before its load call (game.gd) and each client latches the host's.
@@ -868,13 +869,21 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +		not GameManager.local_game and not multiplayer.is_server())
 +	_mp8_rules_from_host = -1
 +	_mp8_rules_latch = 1 if rules else 0
++	_mp8_players_latch = _mp8_player_count()
 +	print("[MP8] room latched for this minigame: extended=%s rules=%s players=%d" % [
-+		extended, "extended" if rules else "game", _mp8_player_count()])
++		extended, "extended" if rules else "game", _mp8_players_latch])
 +
 +
 +func mp8_unlatch_room() -> void:
 +	_mp8_room_latch = -1
 +	_mp8_rules_latch = -1
++	_mp8_players_latch = -1
++
++
++# The count the minigame was set up for at its load, for a score scale that depends on it (Duck Hunt's
++# hunters and sub-rounds): a player who leaves mid-play doesn't change it.
++func mp8_latched_player_count() -> int:
++	return _mp8_players_latch if _mp8_players_latch >= 0 else _mp8_player_count()
 +
 +
 +# Host side, just before the game's load call reaches the clients.

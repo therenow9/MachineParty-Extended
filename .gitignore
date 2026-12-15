@@ -13,3 +13,6 @@ build/
 
 # A clone's own game folder for the runners (tools/run_selftest.sh)
 tools/local.env
+
+# Claude Code writes a handoff note here when a session is summarized
+.claude/handoffs/

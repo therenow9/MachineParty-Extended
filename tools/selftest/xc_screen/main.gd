@@ -3,7 +3,8 @@ extends Node
 # Dev-only: the online customization screen as More Cosmetics lays it out.
 # Headless, it dumps the screen's Controls (rects, focus neighbours) and checks
 # that no box overlaps; windowed, it also shoots the screen into
-# %TEMP%/machine-party-tests/xc_screen/. It never calls save_and_exit, and
+# %TEMP%/machine-party-tests/xc_screen/, and with XC_SCREEN_STILLS set, each
+# outfit it names as shots/still_<name>.png. It never calls save_and_exit, and
 # never sends ui_cancel or action_2, which call it.
 
 const SCREEN := "res://scenes/character_customization.tscn"
@@ -66,6 +67,8 @@ func _run() -> void:
 		_tile_light(sel)
 	_wear(sel, WORN_GAME)
 	await _shoot("built_game")
+	if windowed:
+		await _stills(sel)
 	for k in g:
 		Globals.set(k, g[k])
 	finish()
@@ -132,6 +135,30 @@ func _save(vp: Viewport, name: String) -> void:
 	var err := vp.get_texture().get_image().save_webp(path, true, 0.9)
 	ok("shot %s" % name, err == OK, path)
 
+# XC_SCREEN_STILLS="name=hat,glasses,colour;...": each outfit worn and shot as a lossless PNG, for the
+# mod's page; an empty glasses field is none.
+func _stills(sel: Node) -> void:
+	for spec in OS.get_environment("XC_SCREEN_STILLS").split(";", false):
+		var parts: PackedStringArray = spec.split("=")
+		var worn: PackedStringArray = parts[1].split(",") if parts.size() == 2 else PackedStringArray()
+		if worn.size() != 3:
+			ok("still spec %s" % spec, false)
+			continue
+		_wear(sel, Array(worn))
+		await get_tree().create_timer(1.0).timeout
+		# A misspelled id is accepted without error and shows something else, so the worn look is read back.
+		var a = sel.customization_assigner
+		var glasses := ""
+		for c in a.bone_attachment_glasses.get_children():
+			if c is Node3D and c.visible:
+				glasses = str(c.name)
+		var look := [str(a.get_assigned_hat()), glasses, str(a.assigned_suit_color)]
+		if look != Array(worn):
+			ok("still %s worn" % parts[0], false, "%s, not %s" % [look, worn])
+			continue
+		var path := out_dir.path_join("shots").path_join("still_%s.png" % parts[0])
+		ok("still %s" % parts[0], get_viewport().get_texture().get_image().save_png(path) == OK, path)
+
 func frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
@@ -141,10 +168,12 @@ func frames(n: int) -> void:
 const WORN := ["xc_chef_hat", "xc_monocle_glasses", "xc_teal"]
 const WORN_GAME := ["tophat", "sunglasses", "purple"]
 
+# This screen's "no glasses" is "", as the game's picker leaves it.
 func _wear(sel: Node, worn: Array) -> void:
 	var a = sel.customization_assigner
 	a.assign_hat(worn[0])
-	a.assign_glasses(worn[1])
+	if worn[1] == "": a.remove_glasses()
+	else: a.assign_glasses(worn[1])
 	sel.select_suit_color(worn[2])
 	Globals.active_cosmetic_hat = worn[0]
 	Globals.active_cosmetic_glasses = worn[1]

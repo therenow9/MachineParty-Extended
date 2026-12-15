@@ -367,7 +367,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
  	super.player_disconnected(_network_id)
  
  	if not multiplayer.is_server():
-@@ -131,10 +466,61 @@ func player_disconnected(_network_id: int):
+@@ -131,10 +466,58 @@ func player_disconnected(_network_id: int):
  	remove_player_rpc.rpc(_network_id)
  	await get_tree().create_timer(1.0).timeout
  
@@ -404,10 +404,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
 +
 +	for network_id in active_players.keys():
 +
-+		# [MP8] The survivor scores dead_players.size(), one above the last to die (player_count would be
-+		# a 2-point jump). Not `player_count - 1`: a player who disconnects is erased from active_players
-+		# but never enters dead_players, and the survivor would gain points.
-+		player_scores[network_id] = dead_players.size()
++		player_scores[network_id] = _mp8_survivor_score()
 +
 +
 +		break
@@ -429,7 +426,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
  	if finished:
  		return
  
-@@ -168,6 +554,27 @@ func check_game_end():
+@@ -168,6 +551,27 @@ func check_game_end():
  @rpc("any_peer", "call_local", "reliable")
  func remove_player_rpc(_network_id: int):
  
@@ -457,7 +454,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
  	var player_instance = players.get(_network_id, null)
  	if player_instance:
  
-@@ -187,7 +594,63 @@ func set_playing_rpc(_playing: bool):
+@@ -187,7 +591,63 @@ func set_playing_rpc(_playing: bool):
  func _on_countdown_tick(time_left: int):
  	super._on_countdown_tick(time_left)
  
@@ -522,7 +519,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
  
  	if active_players.size() <= 1:
  		return
-@@ -200,6 +663,127 @@ func choose_new_target():
+@@ -200,6 +660,127 @@ func choose_new_target():
  	})
  	device.start_timer()
  
@@ -650,7 +647,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
  func _on_countdown_expired():
  	super._on_countdown_expired()
  
-@@ -211,7 +795,27 @@ func _on_countdown_expired():
+@@ -211,7 +792,27 @@ func _on_countdown_expired():
  
  	set_playing_rpc.rpc(true)
  
@@ -679,7 +676,7 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
  
  	if multiplayer.is_server():
  		device.laugh_rpc.rpc()
-@@ -226,6 +830,884 @@ func _on_player_died(_network_id: int):
+@@ -226,6 +827,890 @@ func _on_player_died(_network_id: int):
  		active_players.erase(_network_id)
  		dead_players.append(_network_id)
  
@@ -1564,3 +1561,9 @@ diff --git a/minigames/spine_breaker/scripts/spine_breaker.gd b/minigames/spine_
 +		print("[MP8] ⚠️ %d points are invalid (off the navmesh or out of frame), fix them before saving" % bad)
 +	else:
 +		print("[MP8] ✅ all %d points are on the navmesh and in frame" % _mp8_pool.size())
++
++
++# [MP8] Two above the last to die, the game's gap at 1-4. Not `player_count`: a player who disconnects
++# leaves active_players but never enters dead_players, so player_count would overpay the survivor.
++func _mp8_survivor_score() -> int :
++	return dead_players.size() + 1

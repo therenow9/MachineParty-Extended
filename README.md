@@ -2,14 +2,14 @@
 
 [![Eight players in the wheat field, in More Cosmetics' hats and glasses, under the Machine Party: Extended logo](images/thumb_1280.jpg)](https://youtu.be/rwQyxxX0Bdo)
 
-### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.0/Machine-Party-Extended-1.3.0.zip) (7.4 MB)
-### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.0/Machine-Party-Extended-1.3.0-with-GameCube.zip) (7.5 MB)
+### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.2/Machine-Party-Extended-1.3.2.zip) (7.4 MB)
+### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.2/Machine-Party-Extended-1.3.2-with-GameCube.zip) (7.5 MB)
 
-**[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)**
+**[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)** · **[How every minigame scores](https://therenow9.github.io/machine-party-scoring/)**
 
 [All downloads](https://github.com/therenow9/MachineParty-Extended/releases/latest), including each mod on its own.
 
-Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.0,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
+Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.2,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
 
 It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16). [Offline Bots](#playing-with-bots) isn't included, but it's fully supported: add bots to a couch game, or try Extended with nobody else around.
 
@@ -38,7 +38,7 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 - **EXTENDED on the title screen,** in green down the right edge of the logo.
 - **Chinese, Simplified and Traditional, and Spanish, Spain's and Latin America's:** with the game set to any of them, Extended's own text is in that language too: the lobby cards, The Filter's scoreboard, Duck Hunt's hunter lines and HUD, and the online refusal messages.
 - **Four of the game's own bugs fixed, in every room,** also one with players without Extended. Leaving Debris Platforms while a deck is blinking no longer freezes the game, leaving any minigame as its 3-2-1 countdown ticks no longer crashes it, a Spine Breaker spider thrown into a pillar no longer stalls the round, and a double press of Host, Local or Customization in the main menu no longer crashes it.
-- **One more of the game's bugs fixed at every player count, while every player runs Extended:** in Table Manners a player the coach has caught is shot and falls, even if their last bite lands before the shot. Before, it counted as finished, with the blood on and the player sitting up.
+- **One more of the game's bugs fixed at every player count, while every player runs Extended:** in Table Manners, when a caught player's last bite and the coach's bullet race, whichever lands first wins. A plate emptied first is finished and safe; a bullet first, and the player falls. In the game the loser of that race could be left sitting up under the blood.
 
 ## Playing with bots
 
@@ -52,7 +52,7 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 
 ## The minigames
 
-Each change is measured against the game's own minigame, and applies at 5 to 8 players unless a line says otherwise. **With 1 to 4 players, on the couch or online, every minigame is the game's own,** apart from the bug fixes above, Chisel Gauntlet's stick steering and Duck Hunt's smaller look-speed prompt. Couch and online games play the same versions, unless a line says otherwise. While anyone in the room lacks Extended, every minigame is the game's own, apart from the bug fixes above ([Online play](#online-play)). In any minigame, a player who leaves before a round starts no longer ends it.
+Each change is measured against the game's own minigame, and applies at 5 to 8 players unless a line says otherwise. **With 1 to 4 players, on the couch or online, every minigame is the game's own,** apart from the bug fixes above, Chisel Gauntlet's stick steering and Duck Hunt's smaller look-speed prompt. Couch and online games play the same versions, unless a line says otherwise. [Machine Party scoring](https://therenow9.github.io/machine-party-scoring/) has every minigame's points at 1 to 4 and at 5 to 8, with examples. While anyone in the room lacks Extended, every minigame is the game's own, apart from the bug fixes above ([Online play](#online-play)). In any minigame, a player who leaves before a round starts no longer ends it.
 
 ### Chisel Gauntlet
 
@@ -72,7 +72,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **Debris keeps coming.** A cube left still and unheld for 30 seconds on a living player's deck is recycled, and one resting anywhere else (an emptied deck, the spare deck at 7 players, a ledge) after 5 seconds. In the game's own, resting cubes use up the supply.
 - **Every deck gets its turn.** Each drop starts at the next deck along, so when the cubes run short no deck is always the one left out. The game's 40 cubes are kept.
 - **Online, fewer cube updates:** the host sends a resting cube again only every half second, not every frame, while every player runs Extended.
-- **Scoring:** falls score as in the game. The survivor scores one more than the last to fall, not two.
+- **Scoring:** the game's own, unless someone leaves mid-round: the survivor then still scores two more than the last out.
 
 ### Duck Hunt
 
@@ -92,7 +92,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **The countdown** is the game's own. Online, the reveal is the game's own line, or "X AND Y ARE THE HUNTERS." for two.
 - **On the couch:** ducks on the left half of the screen, hunters on the right, two hunters in quarters, each view tagged with its players' names. The hunters' prompts fit inside their own screens, at any player count. With Offline Bots installed, a bot hunter's view follows its aim and zooms when it scopes in, at any player count.
 - **A stuck duck** that holds a direction for 3 seconds without moving is put back 1 m.
-- **Scoring: changed.** Ducks that escape score by order, 2 apart, with the first highest. Ducks that are shot score by order too, 2 apart, with the first shot scoring 0. Hunters score 2 per duck shot, plus the damage on any duck that escaped. The minigame's scores count half towards the session total (0.8 at 6 players).
+- **Scoring: changed.** Ducks that escape score by order, 2 apart, with the first highest. Ducks that are shot score by order too, 2 apart, with the first shot scoring 0. Hunters score 2 per duck shot, plus the damage on any duck that escaped. The minigame's scores count half towards the session total (0.4 at 5 players, 0.7 at 6), so it weighs as much against the other minigames as the game's own does at 4.
 
 ### Firearm Factory
 
@@ -131,7 +131,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 
 - **Starts for each player at 5 to 8,** worked out from the game's four.
 - **A corridor 1.2 times wider at 5 to 8,** with its walls and art. The mined area grows with it, 16 m to 19.2 m, at the same density.
-- **Scoring: changed.** Everyone scores by order: the first to die 0, the next 1, and so on, then the finishers, with the first to finish highest. Finishing at full health adds 1. The game's points for halfway and for finishing first are gone. The minigame's scores count three quarters towards the session total.
+- **Scoring: changed.** Everyone scores by order: the first to die 0, the next 1, and so on, then the finishers, with the first to finish highest. Finishing at full health adds 1. The game's points for halfway and for finishing first are gone. The minigame's scores count 0.9 towards the session total.
 
 ### Smoke Break
 
@@ -139,7 +139,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **Name tags at 80% of their size** at 5 to 8 players, so long names don't overlap.
 - **Players 5 to 8 toss their cigarette butt** when they finish, as players 1 to 4 always did, looking the way the nearest of the game's four seats looks.
 - **Unchanged:** the 30-second countdown, and how the revolver picks its target.
-- **Scoring: changed.** Finishers score by order: the first as many points as there are players, plus 1; the second one less than the number of players, the third two less, and so on. Anyone who doesn't finish scores 0.
+- **Scoring: changed.** Finishers score by order: the first as many points as there are players, plus 1; the second one less than the number of players, the third two less, and so on. Anyone who doesn't finish scores 0. The minigame's scores count 0.45 towards the session total, so it weighs as little as the game's own 2, 1 and 1 at 4.
 
 ### Spine Breaker
 
@@ -147,7 +147,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **A second spider at 6 to 8: a black widow.** It is near black with a faint red hourglass on its back, so you can tell the two apart at a glance, on the floor and on a victim's back. It is 1.2 times as fast, has a 15-second fuse (the first spider's is 20), and waits 2 seconds after a kill (the first waits 3). The kill that leaves two players alive retires that spider.
 - **Prey:** each spider prefers someone no other spider is hunting, and skips anyone holding a spider. While chasing, a spider switches to a player who comes 3 m nearer than its target; its first target is still picked at random. When a player gets a spider on their back, the other spider leaves them at once, and for 1 second after they throw it off, the other can't chase or grab them (a spider thrown at them still latches on).
 - **Throws:** only walls block a throw, not a player or spider in front of you. A spider stuck inside a pillar after a throw drops to the floor, at any player count.
-- **Scoring:** deaths score as in the game. The survivor scores one more than the last to die, not two.
+- **Scoring:** the game's own, unless someone leaves mid-round: the survivor then still scores two more than the last out.
 
 ### Stable Footing
 
@@ -161,7 +161,7 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **The places are spaced evenly along the table at 5 to 8,** the game's four and their chairs moved too, with the plates across from each other as in the game, so no player's hands reach a neighbour's knees and a player who falls face down doesn't hide the next plate (a wide brim, such as the sombrero's, still covers part of it at 8).
 - **No stray peas on the table at 5 to 8.** The game's are laid for its four places, and some showed under the moved plates. 1 to 4 players keep them.
 - **The coach can catch two in one glance** in a round that starts with 6 or more players, however many are still eating. He shoots both, back to back, in one motion: his arm swings straight from the first player to the second. At seats 5 to 8 he aims at the player in that seat, and where a player sits within his reach he draws the gun back. A round that starts with 5 or fewer keeps the game's own rule.
-- **Scoring: changed.** Everyone scores by rank: players shot before halfway lowest, in the order they were shot, then players shot after it, then the finishers, with the first to finish highest and 1 more. The game's points for halfway are gone.
+- **Scoring: changed.** Everyone scores by rank: players shot before halfway lowest, in the order they were shot, then players shot after it, then the finishers, with the first to finish highest and 1 more. The game's points for halfway are gone. The minigame's scores count three quarters towards the session total, as the game's top score of 3 is three quarters of a normal minigame's.
 
 ### The Filter
 
@@ -193,18 +193,14 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 
 1. Download `Machine-Party-Extended-<version>.zip` from the [Releases page](https://github.com/therenow9/MachineParty-Extended/releases). If you use GameCube controllers on a USB adapter, get `Machine-Party-Extended-<version>-with-GameCube.zip`, which also has [GameCube Controller Support](mods/README.md#gamecube-controller-support).
 2. Extract the zip into `<game>/mods/` (`<game>` is the folder with `Machine Party.exe`), so its one folder, `machine_party_extended`, sits directly in `mods/`.
-3. **Remove Overtime** (`<game>/mods/overtime`) if you have it: Machine Party: Extended and the mods inside it stay off while it's installed.
-4. **Remove any separate copy** of Better Couch Lobby or More Cosmetics (`mods/couch_lobby`, `mods/more_cosmetics`), and of GameCube Controller Support (`mods/gamecube_support`) if you got the `-with-GameCube` zip: it runs instead of the one inside. Remove an older `mods/mp8_support` too: it keeps the whole folder off. The game log says which.
-5. **GameCube controllers:** set the adapter to PC mode, and don't install Mayflash's own Windows driver: it crashes Steam. If the adapter shows up as extra controllers, see [Adapter setup](mods/README.md#adapter-setup).
-6. **Optional, for bots: [Offline Bots](https://github.com/Ghostx10742/MachineParty-Bots).** It isn't in the zips: install it from its own page, so its folder sits in `mods/` beside `machine_party_extended`. It fills the couch lobby's empty seats with bots, up to 8 players in all ([Playing with bots](#playing-with-bots)).
+3. **GameCube controllers:** set the adapter to PC mode, and don't install Mayflash's own Windows driver: it crashes Steam. If the adapter shows up as extra controllers, see [Adapter setup](mods/README.md#adapter-setup).
+4. **Optional, for bots: [Offline Bots](https://github.com/Ghostx10742/MachineParty-Bots).** It isn't in the zips: install it from its own page, so its folder sits in `mods/` beside `machine_party_extended`. It fills the couch lobby's empty seats with bots, up to 8 players in all ([Playing with bots](#playing-with-bots)).
 
-To check it loaded, look for `mp8_support: [READY]` in the game log. To uninstall, delete `mods/machine_party_extended`.
-
-**Updating from 1.0 or 1.1:** delete `mods/machine_party_extended`, then extract the new zip as in step 2. Your outfits, saved names and settings are kept. Online, players on different versions can't join each other, so update together.
+To check it loaded, look for `mp8_support: [READY]` in the game log; if it doesn't load, the game log says why. To update, replace the folder with the new zip's; your outfits, saved names and settings are kept. To uninstall, delete `mods/machine_party_extended`.
 
 ## Online play
 
-Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3`); a player on another version, 1.0, 1.1.x and 1.2.x included, is refused, and the game says which versions differ. Players on Overtime can't join.
+Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3.2`); a player on another version is refused, and the game says which versions differ, so update together.
 
 Players without the mod can join a Machine Party: Extended room, and Extended players a room without it, while it has 4 players or fewer. Rooms of 5 to 8 need Extended for everyone. While anyone in the room lacks Extended, every minigame plays as the game's own (apart from Extended's fixes for four of the game's own bugs), the lobby has the game's 4 seats, and a 5th player is refused. A player joining or leaving counts from the next minigame.
 

@@ -61,7 +61,19 @@ diff --git a/scripts/scenes/game/states/minigame_playing_state.gd b/scripts/scen
  	MusicManager.filter_controller.begin_shift(300, 20000, 12)
  
  	if multiplayer.is_server():
-@@ -43,7 +70,6 @@ func _on_minigame_finished(_network_id: int):
+@@ -31,10 +58,7 @@ func _on_minigame_finished(_network_id: int):
+ 		var player_count: int = PlayerManager.player_presences.size()
+ 
+ 		if not GameManager.custom_game:
+-			if Globals.MinigameRoundsByPlayerCount.has(current_minigame_identifier):
+-				total_rounds = Globals.MinigameRoundsByPlayerCount[current_minigame_identifier].get(
+-					player_count, default_total_rounds
+-				)
++			total_rounds = mp8_total_rounds(current_minigame_identifier, player_count, default_total_rounds)
+ 
+ 		var more_rounds = owner.session_current_minigame_round <= total_rounds
+ 		if PlayerManager.player_presences.size() < 2:
+@@ -43,9 +67,16 @@ func _on_minigame_finished(_network_id: int):
  		owner.update_scores(more_rounds)
  
  		if more_rounds:
@@ -69,3 +81,13 @@ diff --git a/scripts/scenes/game/states/minigame_playing_state.gd b/scripts/scen
  			owner.load_minigame(owner.session_minigame_list[owner.session_minigame_index], true)
  			return
  
+ 		owner.games_played_count += 1
+ 		state_machine.transition_to_rpc.rpc(&"MinigameEnd")
++
++
++# [MP8] The game's rounds-by-player-count table stops at 4 players: 5-8 take the 4-player entry, so
++# Duck Hunt is 2 plays at every count (the couch's Original set loads it with 1).
++static func mp8_total_rounds(identifier, player_count: int, default_total_rounds: int) -> int:
++	if not Globals.MinigameRoundsByPlayerCount.has(identifier):
++		return default_total_rounds
++	return Globals.MinigameRoundsByPlayerCount[identifier].get(mini(player_count, 4), default_total_rounds)

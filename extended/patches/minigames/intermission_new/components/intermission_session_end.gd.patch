@@ -1,0 +1,102 @@
+diff --git a/minigames/intermission_new/components/intermission_session_end.gd b/minigames/intermission_new/components/intermission_session_end.gd
+--- a/minigames/intermission_new/components/intermission_session_end.gd
++++ b/minigames/intermission_new/components/intermission_session_end.gd
+@@ -96,9 +96,14 @@ func send_session_end_data_host():
+ 			continue
+ 		network_ids_by_rank[uc.user_rank_value] = uc.user_network_id
+ 
+-	for i in 5:
+-		if network_ids_by_rank.has(i):
+-			player_network_ids_in_score_order.append(network_ids_by_rank.get(i))
++	# [MP8] At 5-8 every player is listed, in rank order: the game's loop reads ranks 1-4 only.
++	if NetworkManager.mp8_room_extended():
++		player_network_ids_in_score_order = mp8_ids_in_rank_order(intermission_score_screen.user_container_array, user_id_threshold)
++		print("[MP8] final screen: %d ranked players" % player_network_ids_in_score_order.size())
++	else:
++		for i in 5:
++			if network_ids_by_rank.has(i):
++				player_network_ids_in_score_order.append(network_ids_by_rank.get(i))
+ 
+ 	set_viewing_credits_rpc.rpc()
+ 
+@@ -160,7 +165,12 @@ func setup_session_end_visuals():
+ 	speaker_computer_start.play()
+ 	anim_intermission_screen_main.play("turn on screen")
+ 	await get_tree().create_timer(3, false).timeout
+-	show_subject_entry(true, active_losers, false)
++	# [MP8] More losers than the screen's three lines share lines. Decided from the host's list, the same on
++	# every peer: a player leaving here can drop the room's count to 4.
++	if active_losers.size() > MP8_LOSER_LINES:
++		show_subject_entry(true, _mp8_fit_loser_lines(active_losers), false)
++	else:
++		show_subject_entry(true, active_losers, false)
+ 
+ func play_sound_keypress(is_enter: bool):
+ 	var sound: AudioStream
+@@ -385,3 +395,66 @@ func add_text(text: String, num_of_new_lines: int = 1, delay: float = 0, force_p
+ @rpc("authority", "call_local", "reliable")
+ func set_viewing_credits_rpc():
+ 	intermission.game.is_viewing_final_credits = true
++
++
++# [MP8] Every ranked player, the winner first.
++static func mp8_ids_in_rank_order(containers: Array, user_id_threshold: int) -> Array[int]:
++	var ranked: Array = []
++	for uc in containers:
++		if uc.user_network_id < user_id_threshold or uc.user_rank_value < 1:
++			continue
++		ranked.append(uc)
++	ranked.sort_custom(func(a, b): return a.user_rank_value < b.user_rank_value)
++	var ids: Array[int] = []
++	for uc in ranked:
++		ids.append(uc.user_network_id)
++	return ids
++
++
++# [MP8] Three lines for the losers: the game prints each entry as "- <entry>" on its own line, and its
++# padding after the last entry stops only on line 8.
++const MP8_LOSER_LINES: int = 3
++
++# Measured in the losers' own label font, so wide (CJK) names pack by their real width.
++func _mp8_fit_loser_lines(names: Array) -> Array:
++	var label: Label = lines[0].label
++	var font: Font = label.get_theme_font("font")
++	var font_size: int = label.get_theme_font_size("font_size")
++	var room: float = label.get_viewport_rect().size.x - label.global_position.x - 40.0
++	var width_of := func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
++	return mp8_loser_lines(names, width_of, room)
++
++# Three names or fewer stay one to a line, as the game prints them. More fill each line as far as `room`
++# allows; only when three lines can't hold them all are the longest names cut, ending in ".".
++static func mp8_loser_lines(names: Array, width_of: Callable, room: float) -> Array:
++	if names.size() <= MP8_LOSER_LINES:
++		return names
++	var longest: int = 0
++	for n in names:
++		longest = maxi(longest, String(n).length())
++	for cap in range(maxi(longest, 3), 2, -1):
++		var cut: Array = []
++		for n in names:
++			var name := String(n)
++			cut.append(name if name.length() <= cap else name.left(cap - 1) + ".")
++		var rows := _mp8_pack(cut, width_of, room)
++		if not rows.is_empty() and rows.size() <= MP8_LOSER_LINES:
++			return rows
++	# Only if `room` is measured wrong: whole names split evenly over three lines, which may run off the screen.
++	var rows: Array = []
++	var per_row: int = ceili(names.size() / float(MP8_LOSER_LINES))
++	for i in range(0, names.size(), per_row):
++		rows.append("  - ".join(names.slice(i, i + per_row)))
++	return rows
++
++# Empty when one name alone is wider than `room`.
++static func _mp8_pack(names: Array, width_of: Callable, room: float) -> Array:
++	var rows: Array = []
++	for name in names:
++		if not rows.is_empty() and width_of.call("- " + rows[-1] + "  - " + name) <= room:
++			rows[-1] += "  - " + name
++		else:
++			rows.append(name)
++		if width_of.call("- " + rows[-1]) > room:
++			return []
++	return rows

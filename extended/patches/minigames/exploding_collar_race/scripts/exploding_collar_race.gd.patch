@@ -49,11 +49,11 @@ diff --git a/minigames/exploding_collar_race/scripts/exploding_collar_race.gd b/
 +# Set at declaration, not in _ready(): the generic top-up can run before _ready().
 +var mp8_owns_spawns: bool = true
 +
-+# ---- Rank scoring (every player count) ----
++# ---- Rank scoring (5-8 players) ----
 +# The game scores +1 midpoint, +1 finish, +1 first, +1 full health, so at 8 players 2nd to 8th tie.
 +# Scores come from order arrays instead: `finished_players` (the game's) and `_mp8_dead_order`. The i-th to
 +# die scores i (0..D-1), the j-th to finish D + (F-1-j) (D..N-1), plus 1 at full health; no midpoint point.
-+# It applies at every player count, so 4 and 8 players play the same game; a mixed room keeps the game's.
++# It applies at 5-8 (`mp8_room_extended`); 1-4 and a mixed room keep the game's.
 +var _mp8_dead_order: Array[int] = []
 +
 +var mp8_player_count: int = 0

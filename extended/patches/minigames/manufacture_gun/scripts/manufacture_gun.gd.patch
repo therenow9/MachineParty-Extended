@@ -365,8 +365,8 @@ diff --git a/minigames/manufacture_gun/scripts/manufacture_gun.gd b/minigames/ma
 +	if NetworkManager.mp8_room_extended():
 +		return
 +	mp8_spawned_workstation_rpc()
- 
 +
+ 
 +# [MP8] The game's spawned_workstation_rpc, refused unless the server sent it; the relay sends it in an
 +# Extended room. A mixed room takes it from any peer, as the game does.
 +func mp8_spawned_workstation_rpc():
@@ -521,7 +521,19 @@ diff --git a/minigames/manufacture_gun/scripts/manufacture_gun.gd b/minigames/ma
  	var player_instance = active_players[_network_id]
  
  	active_players.erase(_network_id)
-@@ -360,3 +744,242 @@ func _on_player_dead(network_id, killer_network_id):
+@@ -352,6 +736,11 @@ func _on_countdown_expired():
+ 
+ func _on_player_dead(network_id, killer_network_id):
+ 
++	# [MP8] Two shots in the same moment each send kill_rpc, and each death would score: the first counts.
++	if NetworkManager.mp8_room_all_extended() and not active_players.has(network_id):
++		print("[MP8] Firearm Factory: %d already out; a second kill by %d not scored" % [network_id, killer_network_id])
++		return
++
+ 	if ach_players_with_gun.has(network_id):
+ 		if active_players.has(killer_network_id):
+ 			active_players[killer_network_id].trigger_achievement_rpc.rpc()
+@@ -360,3 +749,242 @@ func _on_player_dead(network_id, killer_network_id):
  	active_players.erase(network_id)
  
  	check_game_end()

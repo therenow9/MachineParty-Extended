@@ -31,6 +31,7 @@ CROWN = [(-0.225, 0.292, 0.268), (-0.12, 0.291, 0.267), (-0.02, 0.281, 0.258), (
 CROWN_TOP = 0.176
 FOOT = -0.225
 REACH_MID, REACH_CORNER = 0.335, 0.455  # the brim's edge from the crown's middle, between corners and at them
+WIDE = 1.15  # the brim's edge stretched across the face (y), so the hat reads as a tricorne from the front
 WALL = 0.085  # the walls' top edge, between corners
 # How far the two walls beside the front corner come down, at their middle, so the skull shows
 # over them from either side of the face. Less toward the back; the back wall keeps WALL.
@@ -74,7 +75,7 @@ def brim_surface():
             c = corner(t)
             foot = Vector((CROWN[0][1] * math.cos(t), CROWN[0][2] * math.sin(t), 0.0))
             reach = REACH_MID + (REACH_CORNER - REACH_MID) * c
-            edge = Vector((reach * math.cos(t), reach * math.sin(t), 0.0))
+            edge = Vector((reach * math.cos(t), WIDE * reach * math.sin(t), 0.0))
             wall = WALL - FRONT_DROP * (1 + math.cos(t)) / 1.5
             top = wall + (CORNER_Z - wall) * c
             p = foot + (edge - foot) * out

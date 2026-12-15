@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.3.2 (2026-12-15)
+
+Extended 1.3.2 comes with More Cosmetics 1.2.1, Better Couch Lobby 1.3.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (both unchanged). There was no public 1.3.1.
+
+- **The version is `mp-extended-1.3.2`.** Players on 1.3.0 and 1.3.2 can't join each other; players without Extended still can, at 4 or fewer.
+- **How each minigame scores is now on one page:** [Machine Party scoring](https://therenow9.github.io/machine-party-scoring/), at 1 to 4 and at 5 to 8.
+
+**Changed:**
+
+- **Table Manners: the race to the last bite is back, as in the game.** A caught player's bites still count while the coach draws his gun: whoever lands first wins. A player whose plate is empty before the bullet lands is finished and safe, and scores as a finisher; if the coach still fires, he hits nobody. If the bullet lands first, the player is shot and falls, and a bite that lands after it no longer counts. The game's own bug stays fixed both ways: a player is never left sitting up under the blood. At every player count while every player runs Extended; with a player on the game alone, the room plays the game's own Table Manners. In 1.3.0 a caught player's bites didn't count at all.
+
+**Scoring** (5 to 8 scaled from the game's 1 to 4, and two of the game's double counts):
+
+- **Four minigames now count towards the session total at 5 to 8 about as much as the game's own do at 4,** measured against a last-one-standing minigame at the same player count:
+  - **Smoke Break counts 0.45 of its points.** Its ladder (9, 7, 6, 5… at 8) made it count more than twice what the game's 2, 1, 1 does at 4.
+  - **Table Manners counts three quarters,** as the game's top score of 3 is three quarters of a normal minigame's 4. Its ranking had made it count as a full one.
+  - **Minefield counts 0.9, up from three quarters.** It counted less than the game's.
+  - **Duck Hunt counts 0.4 at 5 players (was half) and 0.7 at 6 (was 0.8).** At 7 and 8 it stays at half, which already matches the game.
+  - Inside Job and Firearm Factory keep the game's own points: a catch, a hide or a kill is worth 1 at every player count.
+- **The last player standing leads the last one out by 2 points in every last-one-standing minigame,** as the game does at 1 to 4. Debris Platforms and Spine Breaker gave 1.
+- **Duck Hunt on the couch is 2 plays at 5 to 8,** as at 1 to 4 and online. It was 1.
+- **The final screen lists every player who didn't win,** as many to a line as fit, with very long names shortened only when three lines can't hold everyone. It stopped at 4th.
+- **Wrong Way online: a round's scores count once.** Two players leaving the escalator within 2 seconds of each other could add the whole round's scores twice. The couch already counted them once.
+- **Firearm Factory: one kill per player shot.** Two shots hitting one player at once gave both shooters the kill.
+- These two are fixes of the game's own code, at every player count while every player runs Extended.
+
+**Cosmetics** (More Cosmetics 1.2.1):
+
+- **The pirate hat's brim is 15% wider side to side,** so it reads as a tricorne in game and in the lobby's photos. The crown, the skull and the plume are unchanged.
+- **Beat Glasses: no dark outline round the frames.** The deeper lenses and the thicker beat line stay.
+
 ## 1.3.0 (2026-12-15)
 
 Extended 1.3.0 comes with Better Couch Lobby 1.3.0, More Cosmetics 1.2.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (unchanged).
@@ -19,7 +50,7 @@ Extended 1.3.0 comes with Better Couch Lobby 1.3.0, More Cosmetics 1.2.0 and, in
 
 **Fixed:**
 
-- **Table Manners: a player the coach has caught is shot and falls, even if their last bite lands before the shot.** Before, a bite that cleared the plate in the moment before the shot counted as finished: the blood showed, and the player stayed sitting up. The game has the same race at 1 to 4, fixed there too while every player runs Extended; with a player on the game alone, the room plays the game's own Table Manners.
+- **Table Manners: a player the coach has caught is shot and falls, even if their last bite lands before the shot.** Before, a bite that cleared the plate in the moment before the shot counted as finished: the blood showed, and the player stayed sitting up. This is a bug in the game itself, at 1 to 4 players too; it is fixed at every player count while every player runs Extended, and with a player on the game alone, the room plays the game's own Table Manners.
 - **The Filter at 5 to 8 online: the board shows the counts that decided the round.** It still shows as the round ends, and is sent again when the players out are picked, with the sorts that reached the host after the round's end; a far player's count may go up by one or two. Who went out was always decided on the full counts.
 
 **In the lobby** (Better Couch Lobby 1.3.0):

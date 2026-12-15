@@ -1,6 +1,5 @@
-"""xc_beat_glasses: chunky white oval frames, a thin dark ring behind each so
-they stand off pale skin, with yellow-green lenses and a black beat line drawn
-across each lens.
+"""xc_beat_glasses: chunky white oval frames with yellow-green lenses and a black
+beat line drawn across each lens.
 
   "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python tools/cosmetics/xc_beat_glasses.py [-- --preview DIR]
   ... -- --out DIR --id <id>   # a review candidate
@@ -23,7 +22,7 @@ import common  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 ID = "xc_beat_glasses"
-FRAME, LENS, LINE, OUTLINE = range(4)
+FRAME, LENS, LINE = range(3)
 EYE_V = 0.016  # the eyes' centre, about 0.02 above the sunglasses' lens centre
 LENS_U = 0.098
 LENS_HALF = (0.064, 0.044)
@@ -32,8 +31,6 @@ FRONT, CURVE = 0.055, 1.4  # the front at the middle, and its curve back (y = FR
 GAP = 0.016
 LENS_HEX = ("c8de1c", "6e7c08")
 BEAT_R = 0.005
-# A dark ring just behind and outside each white rim, so the frames stand off pale skin.
-OUTLINE_R = 0.0042
 COLUMN = 0.014
 END = 0.17
 POINTS = 24
@@ -133,12 +130,6 @@ def beat(side):
     return common.tube("beat", path, BEAT_R, 4, LINE, up=g((0.0, 1.0, 0.0)))
 
 
-def outline(side):
-    """12 points and 4 sides, to stay inside the triangle budget."""
-    path = [g(on_front(u, v, -0.001)) for u, v in oval(side, RIM_OUT + RIM - OUTLINE_R + 0.004)[::2]]
-    return common.tube("outline", path, OUTLINE_R, 4, OUTLINE, closed=True, up=g((0.0, 1.0, 0.0)))
-
-
 def arm(side):
     """From the rim's outer side straight back above the ear, sampled so any
     point the head would cut is pushed just outside it, then the hook down
@@ -162,12 +153,11 @@ def main():
     item_id = opts.get("id", ID)
     common.reset()
     parts = [sheet("lens_l", [oval(-1, RIM_OUT * 0.5)], LENS), sheet("lens_r", [oval(1, RIM_OUT * 0.5)], LENS),
-             rim(-1), rim(1), bridge(), beat(-1), beat(1), arm(-1), arm(1), outline(-1), outline(1)]
+             rim(-1), rim(1), bridge(), beat(-1), beat(1), arm(-1), arm(1)]
     materials = [
         common.worn("frame", "eeede6", "8c8a80", grime=0.25, grime_scale=6.0, grain=0.06, edge_hex="ffffff", edge=0.3),
         common.worn("lens", LENS_HEX[0], LENS_HEX[1], grime=0.15, grime_scale=3.0, grain=0.02),
         common.worn("line", "141414", "000000", grime=0.1, grain=0.02),
-        common.worn("outline", "2a2a2e", "101012", grime=0.1, grain=0.02),
     ]
     ob = common.assemble(item_id, parts, materials)
     n = common.check_budget(ob, item_id)
