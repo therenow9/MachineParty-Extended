@@ -42,6 +42,8 @@
 #                its chat to every peer and errs on one without it)
 #   --extra      mods for the windowed peer alone, comma-separated (a dev mod such as tools/selftest/mp8_render,
 #                or one of the compatibility set), with the environment the runner was given
+#   NP_JAM=1     in the environment: the host stages one caught player emptying their plate in Table Manners (and
+#                at 6 or more a second who is shot); every peer of an all-Extended room must show the same
 #   MP_GAME_ARGS extra arguments for every peer's game, space-separated (Extended's dev switches, which only
 #                a -test build reads), as in run_selftest.sh
 #
@@ -378,6 +380,25 @@ if [ "${#joined[@]}" -ge 2 ]; then
       [[ "${roles[$i]}" == ext* ]] || continue
       [ "$(grep -o '\[MP8\] Firearm Factory 8p: room for .*' "$out/p${i}_stdout.txt" | sort -u)" = "$room" ] && echo "PASS p$i changed its own Firearm Factory room" || fail "p$i did not change its Firearm Factory room as the others did: $room"
     done
+  fi
+  # NP_JAM's staged glance in Table Manners: the first seat staged empties its plate in time, the second is shot.
+  # A room with a peer on the game alone keeps the game's own code, so its rows are not compared.
+  if [ "${NP_JAM:-}" = 1 ] && [ "$all_ext" = 1 ] && grep -q ' LOAD GreenPea ' "$out/p${h}_result.txt"; then
+    tm_h="$(grep -o ' TM shows .*' "$out/p${h}_result.txt")"
+    read -r jam shot < <(grep -o ' TM staged seats .*' "$out/p${h}_result.txt" | head -1 | grep -oE '[0-9]+' | tr '\n' ' '; echo)
+    [ -n "$jam" ] && [ -n "$tm_h" ] || fail "the host staged no glance in Table Manners: $(grep -o ' TM .*' "$out/p${h}_result.txt" | tr '\n' '|')"
+    if [ "${#joined[@]}" -ge 6 ] && [ -z "$shot" ]; then fail "only one player was staged at ${#joined[@]} players"; fi
+    for i in "${joined[@]}"; do
+      tm="$(grep -o ' TM shows .*' "$out/p${i}_result.txt")"
+      [ -n "$tm" ] && [ "$tm" = "$tm_h" ] && echo "PASS p$i shows the staged glance as the host does:$tm" || fail "p$i shows '${tm:-nothing}' after the staged glance, the host '$tm_h'"
+    done
+    rows="$(echo "${tm_h# TM shows }" | sed 's/, /\n/g; s/ *$//' | sed 's/ *$//')"
+    if [ -n "$jam" ]; then
+      grep -qx "$jam:finished" <<< "$rows" && echo "PASS seat $jam finished in time and is alive, no blood" || fail "seat $jam should be finished, alive and clean:$tm_h"
+    fi
+    if [ -n "$shot" ]; then
+      grep -qx "$shot:dead blood" <<< "$rows" && echo "PASS seat $shot was shot" || fail "seat $shot should be shot:$tm_h"
+    fi
   fi
   # net_peer's PROBE lines: each Extended peer's own copy of the minigame after its start, the host's included.
   if [[ "${roles[$h]}" == ext* ]]; then

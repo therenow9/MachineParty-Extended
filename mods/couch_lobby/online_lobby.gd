@@ -96,6 +96,8 @@ var _icons: Array = []
 var _arrows: Array = []
 var _tween: Tween
 var _hover := -1
+# The glasses a blocking hat took off your outfit, put back once the hat allows them.
+var _kept := ""
 
 static func look_of(assigner) -> Array:
 	var shown := "none"
@@ -113,14 +115,16 @@ static func stepped(list: Array, current: String, dir: int) -> String:
 	return str(list[wrapi(i + dir, 0, list.size())])
 
 # One step on one row (0 hat, 1 glasses, 2 suit). A hat that blocks glasses takes them off, and the glasses
-# row does not move under one, as the Customize screen does.
-static func picked(was: Array, row: int, dir: int, lists: Array, blocking: Array) -> Array:
+# row does not move under one, as the Customize screen does. Stepping off such a hat puts `kept` back on.
+static func picked(was: Array, row: int, dir: int, lists: Array, blocking: Array, kept := "") -> Array:
 	var o := was.duplicate()
 	if row == 1 and str(o[0]) in blocking:
 		return o
 	o[row] = stepped(lists[row], str(o[row]), dir)
 	if str(o[0]) in blocking:
 		o[1] = ""
+	elif str(was[0]) in blocking and kept != "":
+		o[1] = kept
 	return o
 
 # The others' places: one column up to ONE_COLUMN, two past it, filled a row at a time; a last card alone in
@@ -479,9 +483,13 @@ func current() -> Array:
 # One step on one row, sent to the room. False when nothing changed or the room took nothing.
 func pick(row: int, dir: int) -> bool:
 	var was := current()
-	var now := picked(was, row, dir, _lists(), no_glasses_hats)
+	var now := picked(was, row, dir, _lists(), no_glasses_hats, _kept)
 	if now == was or not outfit.set_outfit(now, persist):
 		return false
+	if not str(now[0]) in no_glasses_hats:
+		_kept = ""
+	elif str(was[1]) != "":
+		_kept = str(was[1])
 	var arrow: Control = _arrows[row][0 if dir < 0 else 1]
 	arrow.self_modulate.a = 1.0
 	if _tween:
@@ -524,6 +532,7 @@ func _show(on: bool) -> void:
 	if on == _shown or not _built:
 		return
 	_shown = on
+	_kept = ""
 	_picker.visible = on
 	for st in _seats.values():
 		st.card.visible = on

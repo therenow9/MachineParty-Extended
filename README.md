@@ -2,14 +2,14 @@
 
 [![Eight players in the wheat field, in More Cosmetics' hats and glasses, under the Machine Party: Extended logo](images/thumb_1280.jpg)](https://youtu.be/rwQyxxX0Bdo)
 
-### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.2/Machine-Party-Extended-1.3.2.zip) (7.4 MB)
-### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.2/Machine-Party-Extended-1.3.2-with-GameCube.zip) (7.5 MB)
+### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.3/Machine-Party-Extended-1.3.3.zip) (7.4 MB)
+### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.3/Machine-Party-Extended-1.3.3-with-GameCube.zip) (7.5 MB)
 
 **[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)** · **[How every minigame scores](https://therenow9.github.io/machine-party-scoring/)**
 
 [All downloads](https://github.com/therenow9/MachineParty-Extended/releases/latest), including each mod on its own.
 
-Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.2,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
+Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.3,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
 
 It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16). [Offline Bots](#playing-with-bots) isn't included, but it's fully supported: add bots to a couch game, or try Extended with nobody else around.
 
@@ -38,7 +38,7 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 - **EXTENDED on the title screen,** in green down the right edge of the logo.
 - **Chinese, Simplified and Traditional, and Spanish, Spain's and Latin America's:** with the game set to any of them, Extended's own text is in that language too: the lobby cards, The Filter's scoreboard, Duck Hunt's hunter lines and HUD, and the online refusal messages.
 - **Four of the game's own bugs fixed, in every room,** also one with players without Extended. Leaving Debris Platforms while a deck is blinking no longer freezes the game, leaving any minigame as its 3-2-1 countdown ticks no longer crashes it, a Spine Breaker spider thrown into a pillar no longer stalls the round, and a double press of Host, Local or Customization in the main menu no longer crashes it.
-- **One more of the game's bugs fixed at every player count, while every player runs Extended:** in Table Manners, when a caught player's last bite and the coach's bullet race, whichever lands first wins. A plate emptied first is finished and safe; a bullet first, and the player falls. In the game the loser of that race could be left sitting up under the blood.
+- **One more of the game's bugs fixed at every player count, while every player runs Extended:** in Table Manners, a caught player who empties their plate before the coach pulls the trigger is safe, and his gun jams. Otherwise they're shot and fall. In the game a player who finished in that moment scored, but was shot anyway, and could be left sitting up under the blood.
 
 ## Playing with bots
 
@@ -160,7 +160,8 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **Six places at 5 or 6 players,** three a side. At 5 one place stays empty with its chair.
 - **The places are spaced evenly along the table at 5 to 8,** the game's four and their chairs moved too, with the plates across from each other as in the game, so no player's hands reach a neighbour's knees and a player who falls face down doesn't hide the next plate (a wide brim, such as the sombrero's, still covers part of it at 8).
 - **No stray peas on the table at 5 to 8.** The game's are laid for its four places, and some showed under the moved plates. 1 to 4 players keep them.
-- **The coach can catch two in one glance** in a round that starts with 6 or more players, however many are still eating. He shoots both, back to back, in one motion: his arm swings straight from the first player to the second. At seats 5 to 8 he aims at the player in that seat, and where a player sits within his reach he draws the gun back. A round that starts with 5 or fewer keeps the game's own rule.
+- **Empty your plate in time and the coach's gun jams,** at every player count while every player runs Extended. A caught player can keep eating while he draws. If their plate is empty when he pulls the trigger, or their last bite is on its way to their mouth, it clicks, he racks the slide, and they're safe. This follows the game's own scoring, where a plate emptied before the shot counts even if the coach then shoots.
+- **The coach can catch two in one glance** in a round that starts with 6 or more players, however many are still eating. He takes both, back to back, in one motion, each with their own shot or jam: his arm swings straight from the first player to the second. At seats 5 to 8 he aims at the player in that seat, and where a player sits within his reach he draws the gun back. A round that starts with 5 or fewer keeps the game's own rule.
 - **Scoring: changed.** Everyone scores by rank: players shot before halfway lowest, in the order they were shot, then players shot after it, then the finishers, with the first to finish highest and 1 more. The game's points for halfway are gone. The minigame's scores count three quarters towards the session total, as the game's top score of 3 is three quarters of a normal minigame's.
 
 ### The Filter
@@ -200,7 +201,7 @@ To check it loaded, look for `mp8_support: [READY]` in the game log; if it doesn
 
 ## Online play
 
-Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3.2`); a player on another version is refused, and the game says which versions differ, so update together.
+Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3.3`); a player on another version is refused, and the game says which versions differ, so update together.
 
 Players without the mod can join a Machine Party: Extended room, and Extended players a room without it, while it has 4 players or fewer. Rooms of 5 to 8 need Extended for everyone. While anyone in the room lacks Extended, every minigame plays as the game's own (apart from Extended's fixes for four of the game's own bugs), the lobby has the game's 4 seats, and a 5th player is refused. A player joining or leaving counts from the next minigame.
 

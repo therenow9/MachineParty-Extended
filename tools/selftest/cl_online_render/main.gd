@@ -540,6 +540,9 @@ func _built(s: Node, h) -> void:
 	ok("up from LEAVE reaches the picker", up == pk._icons[2], up)
 	# A hat that blocks glasses: they come off, the row fades and up and down pass it.
 	var guard := 0
+	if pk.current()[1] == "" and not (str(pk.current()[0]) in pk.no_glasses_hats):
+		pk.pick(1, 1)
+	var worn := str(pk.current()[1])
 	pk.pick(0, 1)
 	while not (str(pk.current()[0]) in pk.no_glasses_hats) and guard < 40:
 		pk.pick(0, 1)
@@ -550,9 +553,15 @@ func _built(s: Node, h) -> void:
 	ok("and the glasses row fades and takes no focus", is_equal_approx(pk._rows[1].modulate.a, pk.BLOCKED_ROW_ALPHA) and pk._icons[1].focus_mode == Control.FOCUS_NONE)
 	ok("a glasses pick does nothing then", not pk.pick(1, 1))
 	await _proto_shot("b_%d_blocked" % seated, [])
-	# Back to the outfit it joined in, by its own steps.
+	# Past it, and any other blocking hat after it, the glasses are back on you and in the room's data.
 	pk.pick(0, 1)
-	await _frames(3)
+	while str(pk.current()[0]) in pk.no_glasses_hats and guard < 80:
+		pk.pick(0, 1)
+		guard += 1
+	await _frames(6)
+	data = NetworkManager.active_backend.connected_players.get(me)
+	ok("the glasses it took off come back with %s" % pk.current()[0], worn != "" and pk.current()[1] == worn and look_of(mine.assigner)[1] == worn
+		and data is Dictionary and data.get("customization") == pk.current(), [worn, pk.current(), look_of(mine.assigner), data.get("customization") if data is Dictionary else data])
 	var hats: Array = pk._lists()[0]
 	ok("every hat in the list has its model on your double", hats.all(func(id): return id == "" or mine.assigner.bone_attachment_hat.has_node(NodePath(id))), hats.size())
 	# A long Steam name ends in an ellipsis inside the caption.

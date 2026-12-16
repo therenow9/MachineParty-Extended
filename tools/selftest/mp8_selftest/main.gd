@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.3.2"
+const TAG := "mp-extended-1.3.3"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -329,7 +329,7 @@ func _relay(nm: Node) -> void:
 			count += 1
 			ok("relay target %s.%s exists" % [path.get_file(), method], names.has(method))
 			ok("relay target %s.%s is no @rpc" % [path.get_file(), method], not (rpcs.has(method) or rpcs.has(StringName(method))))
-	ok("relay lists 35 targets", count == 35, count)
+	ok("relay lists 36 targets", count == 36, count)
 	var duck_rpcs: Dictionary = (load("res://minigames/duck_hunt/scripts/duck_hunt.gd") as GDScript).get_rpc_config()
 	ok("the @rpc lookup sees a game RPC", duck_rpcs.has("set_ducks_ambient_light_rpc") or duck_rpcs.has(&"set_ducks_ambient_light_rpc"), duck_rpcs.keys())
 	var probe := Node.new()
@@ -800,7 +800,6 @@ func _mixed_slice_rows(nm: Node) -> void:
 			_copy_row("Table Manners shot over", TM_HANDLER, "_mp8_game_on_execution_finished()", false, "_on_execution_finished")
 			_copy_row("Table Manners glance timer", TM_HANDLER, "_mp8_game_on_timer_timeout()", false, "_on_timer_timeout")
 			_copy_row("Table Manners shot", TM_COACH, "_mp8_game_shoot_player(seat_position_to_shoot: int)", false, "shoot_player", [0])
-			_copy_row("Table Manners shot visuals", TM_COACH, "_mp8_game_gun_shot_visuals(seat_position_to_shoot: int)", false, "gun_shot_visuals", [0])
 			_copy_row("Table Manners finish", TM, "_mp8_game_on_player_finished(_network_id: int)", false, "_on_player_finished", [99])
 			_copy_row("Table Manners death", TM, "_mp8_game_on_player_died(_network_id: int)", false, "_on_player_died", [99])
 			_copy_row("Chisel spawns", CHISEL, "_mp8_game_spawn_players()", false, "spawn_players")

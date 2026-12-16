@@ -28,6 +28,8 @@ var glasses_next: Control
 var _cooldown := 0.0
 var _recorded_device = null
 var _shifted_position = null
+# The glasses a blocking hat took off, put back once the hat allows them.
+var _kept := "none"
 var _tween: Tween
 
 func _ready() -> void:
@@ -77,9 +79,7 @@ func _connect_mouse() -> void:
 func _process(delta: float) -> void:
 	_cooldown = max(_cooldown - delta, 0.0)
 
-	if _glasses_blocked() and get_assigned_glasses() != "none":
-		controls.customization_assigner.assign_glasses("none")
-
+	_sync_blocked()
 	_sync_layout()
 	_sync_nav()
 	_record_choice()
@@ -93,6 +93,21 @@ func _process(delta: float) -> void:
 	if direction != 0:
 		change_glasses(direction)
 		controls.press_speaker.play()
+
+# A hat that blocks glasses takes them off, and they come back with the first hat that doesn't. An emptied seat
+# forgets them first: the game resets its hat, which would put them on the next player to join.
+func _sync_blocked() -> void:
+	if controls.assigned_player_id < 0 or controls.device != _recorded_device:
+		_kept = "none"
+	var worn := get_assigned_glasses()
+	if _glasses_blocked():
+		if worn != "none":
+			_kept = worn
+			controls.customization_assigner.assign_glasses("none")
+	elif _kept != "none":
+		if worn == "none":
+			controls.customization_assigner.assign_glasses(_kept)
+		_kept = "none"
 
 func _read_direction() -> int:
 	var device: int = controls.device

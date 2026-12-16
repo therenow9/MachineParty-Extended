@@ -58,21 +58,38 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	var anim_name = "coach_shoot_position_" + str(_mp8_anim_index(seat_position_to_shoot))
 +	anim_coach.play(anim_name, 0.2)
 +	_mp8_turn_to(_mp8_turn_for(seat_position_to_shoot, anim_name), MP8_TURN_IN, MP8_TURN_IN_FROM)
-+	gun_shot_visuals(seat_position_to_shoot)
-+	await get_tree().create_timer(MP8_FIRE_AT, false).timeout
-+	await _mp8_after_last_shot()
++	var jam: bool = await _mp8_pull_trigger(seat_position_to_shoot, MP8_FIRE_AT)
++	await _mp8_after_last_shot(jam, anim_name)
 +
-+# The game's shoot_player, for a mixed room.
++# The game's shoot_player, for the game's rules (1-4, or a mixed room). With every peer on Extended the trigger is
++# settled by `_mp8_pull_trigger`, in the game's own timing.
 +func _mp8_game_shoot_player(seat_position_to_shoot: int):
 +
  	if multiplayer.is_server():
  		pause_eating_for_players(seat_position_to_shoot)
  
-@@ -86,15 +139,357 @@ func shoot_player(seat_position_to_shoot: int):
+@@ -75,8 +128,81 @@ func shoot_player(seat_position_to_shoot: int):
  
- 	execution_finished.emit()
- 
--func gun_shot_visuals(seat_position_to_shoot: int):
+ 	var anim_name = "coach_shoot_position_" + str(seat_position_to_shoot)
+ 	anim_coach.play(anim_name, 0.2)
+-	gun_shot_visuals(seat_position_to_shoot)
+-	await get_tree().create_timer(4, false).timeout
++	if NetworkManager.mp8_room_all_extended():
++		if await _mp8_pull_trigger(seat_position_to_shoot, MP8_FIRE_AT):
++			_mp8_lower_after_jam(anim_name)
++		await get_tree().create_timer(4.0 - MP8_FIRE_AT, false).timeout
++	else:
++		gun_shot_visuals(seat_position_to_shoot)
++		await get_tree().create_timer(4, false).timeout
++
++	if multiplayer.is_server():
++		continue_eating_for_players()
++
++	anim_tree_coach.set("parameters/reading blend/blend_amount", 0)
++	anim_tree_coach.active = true
++
++	execution_finished.emit()
++
 +# [MP8] Two catches from one glance (coach_handler.gd), shot in the order caught after one draw. Each aim fires
 +# MP8_FIRE_AT into its animation and recoils; the second shot blends from that recoil straight into the next aim's
 +# fire pose (by a second name when both seats share one), so the arm never drops back to the draw. That aim creeps
@@ -98,13 +115,14 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	anim_coach.play("coach_deagle_ready_up", 0.5)
 +	await get_tree().create_timer(1.1, false).timeout
 +
++	var jam := false
++	var anim_name := ""
 +	for i in seats.size():
-+		var anim_name := "coach_shoot_position_" + str(_mp8_anim_index(seats[i]))
++		anim_name = "coach_shoot_position_" + str(_mp8_anim_index(seats[i]))
 +		if i == 0:
 +			anim_coach.play(anim_name, 0.2)
 +			_mp8_turn_to(_mp8_turn_for(seats[i], anim_name), MP8_TURN_IN, MP8_TURN_IN_FROM)
-+			gun_shot_visuals(seats[i])
-+			await get_tree().create_timer(MP8_FIRE_AT, false).timeout
++			jam = await _mp8_pull_trigger(seats[i], MP8_FIRE_AT)
 +			continue
 +
 +		var turn := _mp8_turn_for(seats[i], anim_name)
@@ -112,39 +130,114 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +		var blend := MP8_LEAN_BLEND if same else MP8_SWING_BLEND
 +		var gap := MP8_NEXT_SHOT if same else MP8_SWING_NEXT
 +		await get_tree().create_timer(gap - blend - MP8_AIM_HOLD, false).timeout
-+		deagle_slide_forward()
++		if not jam:
++			deagle_slide_forward()
 +		speaker_drone.play()
 +		anim_coach.speed_scale = MP8_AIM_CREEP
 +		anim_coach.play(_mp8_again(anim_name), blend * MP8_AIM_CREEP)
 +		anim_coach.seek(MP8_FIRE_AT - (blend + MP8_AIM_HOLD) * MP8_AIM_CREEP)
 +		_mp8_turn_to(turn, blend)
-+		gun_shot_visuals(seats[i], blend + MP8_AIM_HOLD)
-+		await get_tree().create_timer(blend + MP8_AIM_HOLD, false).timeout
-+		anim_coach.speed_scale = 1.0
++		jam = await _mp8_pull_trigger(seats[i], blend + MP8_AIM_HOLD)
 +
-+	await _mp8_after_last_shot()
++	await _mp8_after_last_shot(jam, anim_name)
 +
 +# [MP8] The game holds 4 s from the aim's start before everyone eats again; the turn unwinds as the arm lowers.
-+func _mp8_after_last_shot():
++func _mp8_after_last_shot(jam: bool, anim_name: String):
 +
++	if jam:
++		_mp8_lower_after_jam(anim_name)
 +	await get_tree().create_timer(MP8_TURN_BACK_AT - MP8_FIRE_AT, false).timeout
 +	_mp8_turn_to(Vector2.ZERO, MP8_TURN_BACK)
 +	await get_tree().create_timer(4.0 - MP8_TURN_BACK_AT, false).timeout
+ 
+ 	if multiplayer.is_server():
+ 		continue_eating_for_players()
+@@ -86,6 +212,323 @@ func shoot_player(seat_position_to_shoot: int):
+ 
+ 	execution_finished.emit()
+ 
++# [MP8] A plate emptied before the trigger scores whatever happens next, so the gun jams on that player: he aims and
++# pulls, it clicks, and there is no bang, flash, shake, recoil, blood or death. The host settles each trigger once and
++# sends it: a peer reading its own copy of `is_finished` can be a moment behind and show blood on a safe player.
++const MP8_RESULT_WAIT: float = 1.0        # a peer ahead of the host holds its aim this long for the result
++const MP8_JAM_HOLD: float = 0.65          # the aim held after the click, before he lowers the gun
++const MP8_JAM_LOWER: float = 0.4          # from that hold into the aim's own lowering
 +
++var _mp8_jams: Dictionary = {}            # seat -> whether its trigger jams, until that trigger is pulled
++
++
++func mp8_trigger_rpc(seat: int, jam: bool):
++
++	_mp8_jams[seat] = jam
++	print("[MP8] Table Manners: trigger at seat %d, %s, frame %d" % [seat, "jam" if jam else "shot", Engine.get_process_frames()])
++
++
++# The trigger, `after` seconds into the aim: true when it jammed, with the aim left held at its fire pose.
++func _mp8_pull_trigger(seat: int, after: float) -> bool:
++
++	await get_tree().create_timer(after, false).timeout
 +	if multiplayer.is_server():
-+		continue_eating_for_players()
++		NetworkManager.mp8_rpc(self, &"mp8_trigger_rpc", [seat, _mp8_plate_saved(seat)])
++	var waited := 0.0
++	while not _mp8_jams.has(seat) and waited < MP8_RESULT_WAIT:
++		anim_coach.speed_scale = 0.0
++		await get_tree().process_frame
++		waited += get_process_delta_time()
++	var jam: bool = _mp8_jams.get(seat, _mp8_plate_saved(seat))
++	_mp8_jams.erase(seat)
 +
-+	anim_tree_coach.set("parameters/reading blend/blend_amount", 0)
-+	anim_tree_coach.active = true
++	speaker_drone.stop()
++	anim_coach.speed_scale = 0.0 if jam else 1.0
++	if jam:
++		_mp8_jam_sound()
++	else:
++		_mp8_shot_visuals(seat)
++	return jam
 +
-+	execution_finished.emit()
++
++# Finished, or a bite on its way to the mouth that empties the plate: it counts 0.23 s after its press.
++func _mp8_plate_saved(seat: int) -> bool:
++
++	for player: GreenPeaPlayer in player_spawn_parent.get_children():
++		if player.player_seat_position == seat:
++			return player.is_finished or (player.is_currently_eating
++				and player.num_of_peas_eaten + player.num_of_peas_on_fork >= player.total_num_of_peas)
++	return false
++
++
++# Past the recoil he never made, into the end of the same aim, where the game lowers the gun.
++func _mp8_lower_after_jam(anim_name: String) -> void:
++
++	await get_tree().create_timer(MP8_JAM_HOLD, false).timeout
++	anim_coach.speed_scale = 1.0
++	anim_coach.play(_mp8_again(anim_name), MP8_JAM_LOWER)
++	anim_coach.seek(MP8_FIRE_AT + MP8_JAM_HOLD)
++
++
++var _mp8_speaker_jam: AudioStreamPlayer = null
++
++
++# The click, then he racks the slide. It ends 0.45 s after the trigger, before a double's next aim starts at 0.55 s.
++func _mp8_jam_sound() -> void:
++
++	if _mp8_speaker_jam == null:
++		_mp8_speaker_jam = AudioStreamPlayer.new()
++		_mp8_speaker_jam.bus = speaker_shoot.bus
++		_mp8_speaker_jam.stream = load("res://audio/unique/field/sentinel click1.ogg")
++		add_child(_mp8_speaker_jam)
++	_mp8_speaker_jam.play()
++	await get_tree().create_timer(0.3, false).timeout
++	deagle_slide_back()
++	await get_tree().create_timer(0.15, false).timeout
++	deagle_slide_forward()
++
 +
 +# [MP8] Only 4 aims exist, so seats 4-7 borrow one. After the animation, the coach's upper body turns about world
 +# up until that aim's barrel points at its own player's head; the stock seats keep the game's aim while they sit
 +# where it was authored (1-4 players), and turn too once the rows are spaced. Seats 6-7 sit
 +# within his reach, and seat 3's aim passes seat 7, so wherever a head would meet the gun he bends his elbow and
 +# draws the gun back along its own barrel, the aim unchanged.
-+const MP8_FIRE_AT: float = 0.93           # gun_shot_visuals' wait: the bang in every aim
++const MP8_FIRE_AT: float = 0.93           # gun_shot_visuals' wait: the trigger in every aim
 +const MP8_TURN_IN_FROM: float = 0.25      # the turn joins the aim's own swing
 +const MP8_TURN_IN: float = 0.55
 +const MP8_TURN_BACK_AT: float = 2.0       # the aims lower from about here
@@ -257,7 +350,8 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +
 +
 +# A seat's shot from the aim's fire pose: the turn (none at a stock seat in its own place), and how far to draw the gun back
-+# so that no living player's head is within MP8_GUN_CLEAR of its muzzle.
++# so that no living player's head is within MP8_GUN_CLEAR of its muzzle. The seat's own player eats on until the trigger,
++# and leaning over a near plate their head can be behind the gun: theirs counts from the coach's body on.
 +func _mp8_turn_for(seat: int, anim_name: String) -> Vector2 :
 +
 +	var who: GreenPeaPlayer = null
@@ -274,6 +368,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	var tip: Vector3 = piv + (pose["tip"] - piv).rotated(Vector3.UP, yaw)
 +	var d := _mp8_flat((pose["barrel"] as Vector3).rotated(Vector3.UP, yaw)).normalized()
 +	var reach: float = _mp8_flat(tip - gun).dot(d)
++	var body: float = _mp8_flat(piv - gun).dot(d)
 +	var pull := 0.0
 +	for player: GreenPeaPlayer in player_spawn_parent.get_children():
 +		if player.is_dead:
@@ -281,7 +376,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +		var h := _mp8_flat(_mp8_head(player) - gun)
 +		var across: float = absf(d.x * h.y - d.y * h.x)
 +		var ahead: float = h.dot(d)
-+		if across < MP8_HEAD_WIDE and ahead > 0.0:
++		if across < MP8_HEAD_WIDE and ahead > (body if player == who else 0.0):
 +			pull = maxf(pull, reach + MP8_GUN_CLEAR - ahead)
 +	return Vector2(yaw, clampf(pull, 0.0, MP8_PULL_MAX))
 +
@@ -356,7 +451,8 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	return sk.global_transform * x
 +
 +
-+# A second name for an aim: AnimationPlayer doesn't restart or blend into the animation it is playing.
++# An aim under whichever of its two names isn't playing: AnimationPlayer doesn't restart or blend into the animation
++# it is playing.
 +func _mp8_again(anim_name: String) -> String:
 +
 +	if not anim_coach.has_animation_library(&"mp8"):
@@ -364,7 +460,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +	var lib := anim_coach.get_animation_library(&"mp8")
 +	if not lib.has_animation(StringName(anim_name)) and anim_coach.has_animation(anim_name):
 +		lib.add_animation(StringName(anim_name), anim_coach.get_animation(anim_name))
-+	return "mp8/" + anim_name
++	return anim_name if anim_coach.assigned_animation == "mp8/" + anim_name else "mp8/" + anim_name
 +
 +
 +func _mp8_same_side(seat_a: int, seat_b: int) -> bool:
@@ -376,67 +472,40 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
 +				xs.append(signf(player.global_position.x - global_position.x))
 +	return xs.size() == 2 and xs[0] == xs[1]
 +
-+func gun_shot_visuals(seat_position_to_shoot: int, mp8_after: float = MP8_FIRE_AT):
++# The game's gun_shot_visuals, which a mixed room keeps.
+ func gun_shot_visuals(seat_position_to_shoot: int):
+ 	await get_tree().create_timer(0.93, false).timeout
+ 	deagle_slide_back()
+@@ -105,15 +548,76 @@ func gun_shot_visuals(seat_position_to_shoot: int):
+ 			decals_by_seat_index[seat_position_to_shoot].visible = true
+ 			player.blood_decal_parent.visible = true
+ 
++# [MP8] The bang, for `_mp8_pull_trigger`.
++func _mp8_shot_visuals(seat: int) -> void:
 +
-+	# [MP8] A mixed room runs the game's gun_shot_visuals.
-+	if not NetworkManager.mp8_room_extended():
-+		await _mp8_game_gun_shot_visuals(seat_position_to_shoot)
-+		return
-+	await get_tree().create_timer(mp8_after, false).timeout
 +	deagle_slide_back()
-+	speaker_drone.stop()
 +	speaker_shoot.play()
 +
-+	# [MP8] A plate emptied before the bang is safe: the coach fires, but no death and no blood. The game executes
-+	# a finished player too, and their `put_away_fork` sits them back up under the blood.
 +	if multiplayer.is_server():
 +		for player in players:
-+			if player and player.player_seat_position == seat_position_to_shoot and not player.is_finished:
++			if player and player.player_seat_position == seat:
 +				player.execute_rpc.rpc()
 +
 +	for player: GreenPeaPlayer in player_spawn_parent.get_children():
-+		if player.player_seat_position == seat_position_to_shoot:
-+			# [MP8] A double's second bang comes while the first's flash still plays, which play() would not restart.
++		if player.player_seat_position == seat:
++			# A double's second bang comes while the first's flash still plays, which play() would not restart.
 +			anim_gun_fire.stop()
 +			anim_gun_fire.play("shoot")
 +			shaker_camera.force_stop_shake()
 +			shaker_camera.play_shake()
-+			if player.is_finished:
-+				continue
-+			# [MP8] The stock array has 4 entries; the minigame extends it to 8. If that failed, skip the
++			# The stock array has 4 entries; the minigame extends it to 8. If that failed, skip the
 +			# decal rather than error out before `blood_decal_parent` is shown.
-+			if seat_position_to_shoot < decals_by_seat_index.size():
-+				var dec = decals_by_seat_index[seat_position_to_shoot]
++			if seat < decals_by_seat_index.size():
++				var dec = decals_by_seat_index[seat]
 +				if dec != null:
 +					dec.visible = true
 +			player.blood_decal_parent.visible = true
 +
-+# The game's gun_shot_visuals, for the game's rules (1-4, or a mixed room). With every peer on Extended a plate
-+# emptied before the bang is safe, as above; a mixed room is untouched.
-+func _mp8_game_gun_shot_visuals(seat_position_to_shoot: int):
- 	await get_tree().create_timer(0.93, false).timeout
- 	deagle_slide_back()
- 	speaker_drone.stop()
- 	speaker_shoot.play()
- 
-+	var spare: bool = NetworkManager.mp8_room_all_extended()
-+
- 	if multiplayer.is_server():
- 		for player in players:
--			if player and player.player_seat_position == seat_position_to_shoot:
-+			if player and player.player_seat_position == seat_position_to_shoot and not (spare and player.is_finished):
- 				player.execute_rpc.rpc()
- 
- 	for player: GreenPeaPlayer in player_spawn_parent.get_children():
-@@ -102,18 +497,55 @@ func gun_shot_visuals(seat_position_to_shoot: int):
- 			anim_gun_fire.play("shoot")
- 			shaker_camera.force_stop_shake()
- 			shaker_camera.play_shake()
-+			if spare and player.is_finished:
-+				continue
- 			decals_by_seat_index[seat_position_to_shoot].visible = true
- 			player.blood_decal_parent.visible = true
- 
  func pause_eating_for_players(position_being_shot: int):
 +
 +	# [MP8] A mixed room runs the game's pause_eating_for_players.
@@ -458,7 +527,7 @@ diff --git a/minigames/green_pea/components/coach_handler/green_pea_coach.gd b/m
  				player.pause_eating_rpc.rpc()
  			await get_tree().create_timer(randf_range(0, 0.3)).timeout
  
-+# [MP8] `pause_eating_for_players` for everyone but the victims, who were each paused at their catch.
++# [MP8] `pause_eating_for_players` for everyone but the caught, who eat on until their own trigger.
 +func _mp8_pause_eating_except(seats: PackedInt32Array):
 +
 +	for player in players:

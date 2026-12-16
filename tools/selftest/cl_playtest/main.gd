@@ -20,8 +20,8 @@ extends Node
 # ";drop=<seconds>" then disconnects that fake pad (the game's own joy_connection_changed) that long into the match.
 # ";catches=1" runs Table Manners' forced catches (_check_table_catches) in the first Table Manners load, for a recording.
 # ";tmstage=0+2,6/3+7" stages Table Manners' shots instead, for the renders (_table_stage): one list per load, each
-# entry a seat or seats caught in that order; ";tmcam=game/close" films each load from the game's camera or from
-# closer on the coach.
+# entry a seat or seats caught in that order, a seat with "!" eating its plate's last bite TM_LAST_BITE s after the
+# catch ("!1.7" that many) and one with "*" caught by that bite; ";tmcam=game/close" films each load from the game's camera or from closer on the coach.
 # ";tmclear=1" measures Table Manners' seats instead, in each load (_table_clear): arms against a neighbour's legs
 # in the eating, paused and finished poses, then ";tmdead=all/0+1" (one list per load, all by default) in the
 # death pose, each against the others' peas; PT_SHOTS=<dir> in the environment saves stills of each pose.
@@ -2214,9 +2214,13 @@ func _check_table_catches(mg, n: int) -> void:
 			await _table_across_catch(mg, [4, 1])
 		await _table_double_late(mg)
 	else:
-		# At 4 the game's own catch: the race is the game's too, and Extended settles it in an all-Extended room.
-		if n == 5 or n == 4:
-			await _table_ready_up_bite(mg, 0)
+		# The plate's last bite well inside the draw at 5, and on its way to the mouth at the trigger at 4.
+		if n == 5:
+			await _table_bite_jams(mg, 0, 0.9, "0.9 s into the draw")
+			await _table_bite_jams(mg, 3, TABLE_IN_FLIGHT, "0.1 s before the trigger")
+		elif n == 4:
+			await _table_bite_jams(mg, 0, TABLE_IN_FLIGHT, "0.1 s before the trigger")
+		if n == 4 or n == 5:
 			await _table_bite_after_shot(mg, 1)
 		await _table_instant_catch(mg, [2] if n == 5 else [])
 	# Last: a finish takes a seat out of the rows above.
@@ -2230,8 +2234,8 @@ func _table_single_catch(mg, prefer: Array) -> void:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for one catch", false, g)
 		return
-	ok("Table Manners: one catch at %d still eating waits frozen, the coach still looking" % g["eating"],
-		g["paused1"] and not g["exec1"] and not g["reading1"], g)
+	ok("Table Manners: one catch at %d still eating isn't frozen, the coach still looking" % g["eating"],
+		not g["paused1"] and not g["exec1"] and not g["reading1"], g)
 	var deaths: Array = await _table_deaths(mg, 2, 5.0)
 	w["stop"] = true
 	var after: float = (deaths[0][1] - g["t0"]) / 1000.0 if deaths.size() > 0 else -1.0
@@ -2254,8 +2258,8 @@ func _table_double_catch(mg, prefer: Array) -> void:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for two catches", false, g)
 		return
-	ok("Table Manners: at %d still eating the first catch is frozen, the coach still looking, and the second frozen too" % g["eating"],
-		g["paused1"] and not g["exec1"] and not g["reading1"] and g["paused2"], g)
+	ok("Table Manners: at %d still eating neither catch is frozen, the coach still looking after the first" % g["eating"],
+		not g["paused1"] and not g["exec1"] and not g["reading1"] and not g["paused2"], g)
 	var deaths: Array = await _table_deaths(mg, 3, 7.0)
 	w["stop"] = true
 	ok("Table Manners: two caught in one glance and shot in catch order, the third press ignored",
@@ -2279,7 +2283,8 @@ func _table_double_catch(mg, prefer: Array) -> void:
 		[h.reading, h.executing])
 	ok("Table Manners: the third press's player eats again", await _wait(func(): return not mg.player_characters[g["ids"][2]].is_player_being_executed, 4.0))
 
-# A pair across the table: the coach swings from the first's recoil, holds, and fires 2.25 s after the first.
+# A pair across the table, the first's plate emptied during the draw: the coach swings from the jam, holds, and fires
+# 2.25 s after it.
 func _table_across_catch(mg, prefer: Array) -> void:
 	if mg.active_players.size() < 4:
 		say("NOTE Table Manners: %d still eating, the across-the-table check skipped" % mg.active_players.size())
@@ -2291,19 +2296,22 @@ func _table_across_catch(mg, prefer: Array) -> void:
 		w["stop"] = true
 		ok("Table Manners: a glance to force for two catches across the table", false, g)
 		return
+	_table_press_bite(mg.player_characters.get(g["ids"][0]), 0.9)
 	var deaths: Array = await _table_deaths(mg, 2, 8.0)
 	w["stop"] = true
-	var b: Array = w["bangs"]
+	var b: Array = w["pulls"]
 	var gap: float = (b[1]["t"] - b[0]["t"]) / 1000.0 if b.size() > 1 else -1.0
-	ok("Table Manners: across the table, seats %s shot in catch order, the second bang %.2f s after the first (%.2f s)" % [str(prefer), gap, TABLE_SWING_NEXT],
-		g["seats"] == prefer and deaths.map(func(d): return d[0]) == g["ids"] and absf(gap - TABLE_SWING_NEXT) < 0.1, [deaths, b])
+	ok("Table Manners: across the table, seats %s: the first empties their plate and the gun jams, the second is shot %.2f s later (%.2f s)" % [str(prefer), gap, TABLE_SWING_NEXT],
+		g["seats"] == prefer and deaths.map(func(d): return d[0]) == g["ids"].slice(1) and b.map(func(x): return x["jam"]) == [true, false] \
+		and absf(gap - TABLE_SWING_NEXT) < 0.1, [deaths, b])
+	_table_finished_safe(mg, g["ids"][0], "the jam before the shot")
 	ok("Table Manners: across the table, both (a borrowed aim, then the game's aim at its moved seat) within %.2f m of their heads, no head within %.2f m of either muzzle" % [TABLE_AIM_MISS, TABLE_GUN_CLEAR],
 		b.size() == 2 and b[0]["miss"] < TABLE_AIM_MISS and b[1]["miss"] < TABLE_AIM_MISS and b[0]["clear"] > TABLE_GUN_CLEAR and b[1]["clear"] > TABLE_GUN_CLEAR, b)
 	_table_check_hold(w)
 
 # The second aim holds on its player before the bang, as the first does: its barrel still for the last TABLE_HOLD_MS.
 func _table_check_hold(w: Dictionary) -> void:
-	var b: Array = w["bangs"]
+	var b: Array = w["pulls"]
 	var hold: Array = w["yaw"].filter(func(y): return b.size() == 2 and y[0] >= b[1]["t"] - TABLE_HOLD_MS and y[0] <= b[1]["t"])
 	var spread: float = 0.0
 	for y in hold:
@@ -2312,7 +2320,7 @@ func _table_check_hold(w: Dictionary) -> void:
 		hold.size() > 2 and spread < 3.0, hold.size())
 
 # The limit is the round's start, not who is still eating (the owner's pick): with the rest marked finished down
-# to 3 still eating, a glance still catches two and shoots both. Shot players already don't eat, so only the rest need marking.
+# to 3 still eating, a glance still catches two. The second eats on past the first's shot, so the gun jams on them. Shot players already don't eat, so only the rest need marking.
 func _table_double_late(mg) -> void:
 	var eating: Array = mg.player_characters.values().filter(_table_still_eating)
 	if eating.size() < 3:
@@ -2321,9 +2329,14 @@ func _table_double_late(mg) -> void:
 	var marked: Array = eating.slice(3)
 	for p in marked:
 		p.is_finished = true
+	var w := {}
+	_table_watch(mg, [], w)
 	var g: Dictionary = await _table_glance(mg, 3.0, 2, false)
 	var still: int = mg.player_characters.values().filter(_table_still_eating).size()
+	if g["ok"]:
+		_table_press_bite(mg.player_characters.get(g["ids"][1]), 2.4)
 	var deaths: Array = await _table_deaths(mg, 2, 6.0) if g["ok"] else []
+	w["stop"] = true
 	# The marks never left active_players, so unmarked they play on and the match can still end.
 	for p in marked:
 		if is_instance_valid(p):
@@ -2331,8 +2344,9 @@ func _table_double_late(mg) -> void:
 	if not g["ok"]:
 		ok("Table Manners: a glance to force late in the round", false, g)
 		return
-	ok("Table Manners: %d still eating of %d seated: both catches frozen and shot in catch order" % [still, mg.player_characters.size()],
-		g["paused1"] and g["paused2"] and deaths.map(func(d): return d[0]) == g["ids"], [g, deaths])
+	ok("Table Manners: %d still eating of %d seated: the first catch shot, then the gun jams on the second, whose plate emptied after that shot" % [still, mg.player_characters.size()],
+		deaths.map(func(d): return d[0]) == g["ids"].slice(0, 1) and w["pulls"].map(func(x): return x["jam"]) == [false, true], [g, deaths, w["pulls"]])
+	_table_finished_safe(mg, g["ids"][1], "the shot before the jam")
 
 func _table_still_eating(p) -> bool:
 	return is_instance_valid(p) and not p.is_dead and not p.is_finished
@@ -2362,7 +2376,7 @@ func _table_instant_catch(mg, prefer: Array = []) -> void:
 func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array = [], last_bite: bool = false) -> Dictionary:
 	var h = mg.coach_handler
 	var out := {"ok": false}
-	if not await _wait(_table_glance_ready.bind(mg, presses, prefer), 30.0):
+	if not await _wait(_table_glance_ready.bind(mg, presses, prefer, hold), 30.0):
 		out["why"] = "the coach never read with time left and %d free to press" % presses
 		return out
 	var free: Array = mg.player_characters.values().filter(_table_can_press)
@@ -2400,63 +2414,93 @@ func _table_glance(mg, seconds: float, presses: int, hold: bool, prefer: Array =
 	out["ok"] = true
 	return out
 
-# Table Manners in a room where every player runs Extended: whichever lands first, the plate's last bite or
-# the bullet, decides. At 1-5 the caught player is not frozen through the coach's 2.03 s from the catch to the
-# bang (the ready-up, then MP8_FIRE_AT): a last bite pressed 0.9 s in lands first, one pressed 1.9 s in lands after.
-func _table_ready_up_bite(mg, seat: int) -> void:
-	var g: Dictionary = await _table_glance(mg, 3.0, 1, true, [seat])
-	if not g["ok"]:
-		ok("Table Manners at %d: a glance to force for a bite during the ready-up" % mg.player_characters.size(), false, g)
+# A caught player's bite `after` seconds from now. A bot eating on by itself would move it, so it is held until then.
+func _table_press_bite(p, after: float, eaten: int = 95, fork: int = 5) -> void:
+	if not is_instance_valid(p):
 		return
-	var p = mg.player_characters.get(g["ids"][0])
-	await get_tree().create_timer(0.9).timeout
+	p.is_player_being_executed = true
+	await get_tree().create_timer(after).timeout
 	if is_instance_valid(p):
-		_table_set_last_bite(p)
+		p.is_player_being_executed = false
+		p.num_of_peas_eaten = eaten
+		p.num_of_peas_on_fork = fork
 		p.try_fork_in_mouth_rpc.rpc()
-	await get_tree().create_timer(2.0).timeout
-	_table_finished_safe(mg, g["ids"][0], "a bite pressed 0.9 s into the ready-up was the plate's last")
 
-func _table_bite_after_shot(mg, seat: int) -> void:
+# Table Manners in a room where every player runs Extended: a plate empty at the trigger, 2.03 s after a catch at
+# 1-5 (the ready-up, then MP8_FIRE_AT), or emptied by a bite already on its way to the mouth, jams the gun.
+func _table_bite_jams(mg, seat: int, after: float, what: String) -> void:
+	var n: int = mg.player_characters.size()
+	var w := {}
+	_table_watch(mg, [seat], w)
 	var g: Dictionary = await _table_glance(mg, 3.0, 1, true, [seat])
 	if not g["ok"]:
-		ok("Table Manners at %d: a glance to force for a bite after the bang" % mg.player_characters.size(), false, g)
+		w["stop"] = true
+		ok("Table Manners at %d: a glance to force for a last bite %s" % [n, what], false, g)
+		return
+	_table_press_bite(mg.player_characters.get(g["ids"][0]), after)
+	await get_tree().create_timer(3.0).timeout
+	_table_finished_safe(mg, g["ids"][0], "the plate's last bite pressed %s" % what)
+	var h = mg.coach_handler
+	var back: bool = await _wait(func(): return h.reading and not h.executing, 6.0)
+	w["stop"] = true
+	ok("Table Manners at %d: a last bite pressed %s: the gun jams once, no bang, and the coach reads again at full speed" % [n, what],
+		back and w["pulls"].map(func(x): return x["jam"]) == [true] and h.coach.anim_coach.speed_scale == 1.0, [back, w["pulls"], h.coach.anim_coach.speed_scale])
+
+# A forkful on its way at the trigger that doesn't empty the plate: shot, and it still reaches halfway. Then a last
+# bite whose press arrives after the shot, as a client's can: it never finishes the plate.
+func _table_bite_after_shot(mg, seat: int) -> void:
+	var n: int = mg.player_characters.size()
+	var g: Dictionary = await _table_glance(mg, 3.0, 1, true, [seat])
+	if not g["ok"]:
+		ok("Table Manners at %d: a glance to force for a bite after the bang" % n, false, g)
 		return
 	var p = mg.player_characters.get(g["ids"][0])
-	await get_tree().create_timer(1.9).timeout
+	_table_press_bite(p, TABLE_IN_FLIGHT, 45, 10)
+	await _table_deaths(mg, 1, 3.0)
+	await get_tree().create_timer(1.2).timeout
+	ok("Table Manners at %d: a bite in flight at the bang still counts for halfway" % n, mg.halfway_done_players.has(g["ids"][0]), mg.halfway_done_players)
 	if is_instance_valid(p):
 		_table_set_last_bite(p)
 		p.try_fork_in_mouth_rpc.rpc()
-	await _table_deaths(mg, 1, 2.0)
 	# put_away_fork would come 0.2 s after a finish; wait past it.
 	await get_tree().create_timer(1.0).timeout
-	_table_shot_dead(mg, g["ids"][0], "a last bite pressed 1.9 s into the ready-up lands after the bang")
+	_table_shot_dead(mg, g["ids"][0], "a last bite whose press arrives after the bang")
 
-# The catching bite empties the plate. At 1-5 the coach fires at a finished player; at 6-8 the glance ends
-# with nobody left to shoot.
+# The catching bite empties the plate: the coach draws and the gun jams, unless that was the last player eating at
+# 6-8, where he only draws as the glance ends and the round is over by then.
 func _table_catching_last_bite(mg) -> void:
 	var n: int = mg.player_characters.size()
 	var w := {}
 	_table_watch(mg, [], w)
-	var g: Dictionary = await _table_glance(mg, 3.0, 1, false, [], true)
+	var g: Dictionary = await _table_glance(mg, 1.5, 1, true, [], true)
 	if not g["ok"]:
 		w["stop"] = true
 		ok("Table Manners at %d: a glance to force for a catching last bite" % n, false, g)
 		return
 	var h = mg.coach_handler
-	# Past the 2.03 s bang at 1-5.
+	# Past the 2.03 s trigger at 1-5.
 	await get_tree().create_timer(2.5).timeout
 	_table_finished_safe(mg, g["ids"][0], "the catching bite was the plate's last, in flight at the catch")
-	# When that was the last player eating, the round ends instead.
-	var back: bool = mg.active_players.is_empty() or await _wait(func(): return h.reading and not h.executing, 8.0)
+	var over: bool = mg.active_players.is_empty()
+	var back: bool = over or await _wait(func(): return h.reading and not h.executing, 8.0)
 	w["stop"] = true
-	var bangs: int = w["bangs"].size()
-	ok("Table Manners at %d: after a catch whose plate emptied the coach reads again, %s" % [n, "no shot fired" if n >= 6 else "his one shot fired"],
-		back and bangs == (0 if n >= 6 else 1), [back, bangs])
+	var jams: Array = w["pulls"].map(func(x): return x["jam"])
+	var want: Array = [] if over and n >= 6 else [true]
+	ok("Table Manners at %d: a catch whose plate emptied, %s: %s" % [n, "the last player eating" if over else "others still eating",
+		"the gun jams once" if want else "the round is over, so he doesn't draw"], back and jams == want, [back, jams])
 
 # The next bite empties the plate: a fork's worth short of all of it eaten.
 func _table_set_last_bite(p) -> void:
 	p.num_of_peas_on_fork = 5
 	p.num_of_peas_eaten = p.total_num_of_peas - 5
+
+# The same for a render: the plate drawn empty, the last peas on the fork.
+func _table_empty_plate(p) -> void:
+	_table_set_last_bite(p)
+	p.total_peas_grabbed = p.total_num_of_peas
+	p.num_peas_on_plate = 0
+	p.update_peas_on_plate_rpc.rpc(0)
+	p.update_peas_on_fork_rpc.rpc(p.num_of_peas_on_fork)
 
 func _table_finished_safe(mg, nid: int, what: String) -> void:
 	var p = mg.player_characters.get(nid)
@@ -2473,10 +2517,13 @@ func _table_shot_dead(mg, nid: int, what: String) -> void:
 	ok("Table Manners at %d: %s; shot dead and fallen, not finished" % [mg.player_characters.size(), what], state == [true, false, false, true, "death_1"],
 		["dead, finished, in finished_players, blood, animation", state])
 
-# The coach reading with time left, and enough players free to press: after a shot they thaw over about 1.7 s.
-func _table_glance_ready(mg, presses: int, prefer: Array = []) -> bool:
+# The coach reading with time left, and enough players free to press: after a shot they thaw over about 1.7 s. To hold
+# the others still, all of them: one still thawing is let go again by its own continue_eating_rpc, and gets caught too.
+func _table_glance_ready(mg, presses: int, prefer: Array = [], hold: bool = false) -> bool:
 	var h = mg.coach_handler
 	var free: Array = mg.player_characters.values().filter(_table_can_press)
+	if hold and mg.player_characters.values().any(func(p): return _table_still_eating(p) and p.is_player_being_executed):
+		return false
 	return h.reading and not h.executing and not h.timer.is_stopped() and h.timer.time_left > 0.3 \
 		and free.size() >= presses and prefer.all(func(s): return free.any(func(p): return p.player_seat_position == s))
 
@@ -2524,20 +2571,24 @@ const TABLE_SWING_NEXT := 2.25
 # tmcam=close: the camera's place and what it looks at, the coach and both rows of seats.
 const TABLE_CLOSE_CAM := Vector3(3.4, 5.6, 0.6)
 const TABLE_CLOSE_AT := Vector3(0.1, 3.2, -2.7)
+# tmstage's "!": well before the bang, which comes 2.03 s after a catch at 1-5 players.
+const TM_LAST_BITE := 0.9
+# After a catch at 1-5: 0.1 s before the trigger, and 0.13 s short of landing (a bite counts 0.23 s after its press).
+const TABLE_IN_FLIGHT := 1.93
 
-# Until out["stop"]: each bang (the gun's own "shoot" starting) as {seat, t, miss, clear}, the k-th bang against the
-# k-th of `seats`: miss the flat distance from the barrel's line (the gun's +z) to that player's head, clear how far
+# Until out["stop"]: each pull of the trigger as {seat, t, miss, clear, jam} in out["pulls"], a bang by the gun's own
+# "shoot" starting and a jam by its click, and the bangs alone in out["bangs"]; the k-th pull is against the k-th of
+# `seats`: miss the flat distance from the barrel's line (the gun's +z) to that player's head, clear how far
 # past the muzzle the nearest living head on that line is (INF when none); and the
 # barrel's [t, yaw, pitch] in degrees every frame. The gun's pose is the last drawn frame's, the aim still level.
 func _table_watch(mg, seats: Array, out: Dictionary) -> void:
 	var coach = mg.coach_handler.coach
 	var gun: Node3D = coach.anim_gun_fire.get_parent()
 	out["bangs"] = []
+	out["pulls"] = []
 	out["yaw"] = []
-	var on_bang := func(anim_name: StringName) -> void:
-		if anim_name != &"shoot":
-			return
-		var k: int = out["bangs"].size()
+	var pull := func(jam: bool) -> void:
+		var k: int = out["pulls"].size()
 		var seat: int = seats[k] if k < seats.size() else -1
 		var p = _table_seat_player(mg, seat)
 		var miss := INF
@@ -2559,15 +2610,26 @@ func _table_watch(mg, seats: Array, out: Dictionary) -> void:
 				if qf.dot(d) > 0.0 and absf(d.x * qf.y - d.y * qf.x) < TABLE_HEAD_WIDE:
 					var qt: Vector3 = _table_head(q) - tip
 					clear = minf(clear, Vector2(qt.x, qt.z).dot(d))
-		out["bangs"].append({"seat": seat, "t": Time.get_ticks_msec(), "miss": snappedf(miss, 0.01), "clear": snappedf(clear, 0.01)})
-		say("Table Manners: bang at seat %d, %.2f m off its head; the nearest head on the barrel's line %.2f m past the muzzle; drawn frame %d" % [seat, miss, clear, Engine.get_frames_drawn()])
+		out["pulls"].append({"seat": seat, "t": Time.get_ticks_msec(), "miss": snappedf(miss, 0.01), "clear": snappedf(clear, 0.01), "jam": jam})
+		if not jam:
+			out["bangs"].append(out["pulls"][-1])
+		say("Table Manners: %s at seat %d, %.2f m off its head; the nearest head on the barrel's line %.2f m past the muzzle; drawn frame %d" % ["jam" if jam else "bang", seat, miss, clear, Engine.get_frames_drawn()])
+	var on_bang := func(anim_name: StringName) -> void:
+		if anim_name == &"shoot":
+			pull.call(false)
 	coach.anim_gun_fire.animation_started.connect(on_bang)
 	# The elbow's side of the shoulder-to-hand line, each frame: a jump near 180 degrees is the elbow flipping.
 	var sk: Skeleton3D = gun.get_parent().get_parent() as Skeleton3D
 	var arm: Array = [sk.find_bone("upper_arm.L"), sk.find_bone("forearm.L"), sk.find_bone("hand.L")] if sk != null else []
 	var last_side := Vector3.ZERO
 	out["elbow_jump"] = 0.0
+	var clicking := false
 	while not out.get("stop", false) and is_instance_valid(gun):
+		var speaker = coach.get("_mp8_speaker_jam")
+		var click: bool = speaker != null and speaker.playing
+		if click and not clicking:
+			pull.call(true)
+		clicking = click
 		var z: Vector3 = gun.global_basis.z.normalized()
 		out["yaw"].append([Time.get_ticks_msec(), rad_to_deg(atan2(z.x, z.z)), rad_to_deg(asin(clampf(z.y, -1.0, 1.0)))])
 		if arm.size() == 3 and not arm.has(-1):
@@ -3172,7 +3234,9 @@ func _table_stage(mg, load_index: int) -> void:
 	_table_hold(mg, state)
 	say("TMSTAGE load %d: at drawn frame %d" % [load_index + 1, Engine.get_frames_drawn()])
 	for step in groups[load_index].split(",", false):
-		var who: Array = Array(step.split("+", false)).map(func(x): return _table_seat_player(mg, int(x)))
+		var bites: Array = Array(step.split("+", false))
+		var seats: Array = bites.map(func(x): return int(x.get_slice("!", 0).trim_suffix("*")))
+		var who: Array = seats.map(func(x): return _table_seat_player(mg, x))
 		if who.has(null):
 			say("NOTE TMSTAGE %s: a seat has no player; skipped" % step)
 			continue
@@ -3182,7 +3246,10 @@ func _table_stage(mg, load_index: int) -> void:
 		h.timer.stop()
 		await get_tree().create_timer(1.5).timeout
 		var w := {}
-		_table_watch(mg, Array(step.split("+", false)).map(func(x): return int(x)), w)
+		_table_watch(mg, seats, w)
+		for i in who.size():
+			if not bites[i].is_valid_int():
+				_table_empty_plate(who[i])
 		say("TMSTAGE %s: the paper drops at drawn frame %d" % [step, Engine.get_frames_drawn()])
 		h.stop_reading_rpc.rpc()
 		await get_tree().create_timer(0.7).timeout
@@ -3190,11 +3257,21 @@ func _table_stage(mg, load_index: int) -> void:
 		h.timer.start(1.0)
 		# Freed and pressed in one frame: a bot let go any earlier starts a bite, and a press mid-bite does nothing.
 		state["free"] = who
-		for p in who:
-			p.is_player_being_executed = false
-			p.try_fork_plate_rpc.rpc()
+		for i in who.size():
+			who[i].is_player_being_executed = false
+			if bites[i].ends_with("*"):
+				who[i].try_fork_in_mouth_rpc.rpc()
+			else:
+				who[i].try_fork_plate_rpc.rpc()
 		await _wait(func(): return h.executing, 3.0)
+		# Held until its own press, or the bot eats the last bite early; the build's freeze is kept for that press.
 		state["free"] = []
+		for i in who.size():
+			if "!" in bites[i]:
+				var after: String = bites[i].get_slice("!", 1)
+				_table_stage_bite(who[i], float(after) if after.is_valid_float() else TM_LAST_BITE,
+					who[i].is_player_being_executed, state, step)
+			who[i].is_player_being_executed = true
 		await _wait(func(): return h.reading and not h.executing, 15.0)
 		h.timer.stop()
 		w["stop"] = true
@@ -3214,6 +3291,18 @@ func _table_stage(mg, load_index: int) -> void:
 	say("TMSTAGE load %d: done, the round ends at drawn frame %d" % [load_index + 1, Engine.get_frames_drawn()])
 	for nid in mg.active_players.duplicate():
 		mg._on_player_finished(nid)
+
+func _table_stage_bite(p, after: float, frozen: bool, state: Dictionary, step: String) -> void:
+	await get_tree().create_timer(after).timeout
+	if not is_instance_valid(p):
+		return
+	state["free"] = state["free"] + [p]
+	p.is_player_being_executed = frozen
+	say("TMSTAGE %s: seat %d's last bite at drawn frame %d, %d of %d peas eaten, frozen %s" % [step, p.player_seat_position,
+		Engine.get_frames_drawn(), p.num_of_peas_eaten, p.total_num_of_peas, frozen])
+	p.try_fork_in_mouth_rpc.rpc()
+	var ate := await _wait(func(): return not is_instance_valid(p) or p.num_of_peas_eaten >= p.total_num_of_peas, 1.0)
+	say("TMSTAGE %s: the plate is %s at drawn frame %d" % [step, "empty" if ate else "not emptied", Engine.get_frames_drawn()])
 
 # Every frame while staging, everyone but this step's players can't eat (the coach's own resume would free them).
 func _table_hold(mg, state: Dictionary) -> void:

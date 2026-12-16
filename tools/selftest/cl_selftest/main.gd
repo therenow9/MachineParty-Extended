@@ -154,8 +154,11 @@ func _run() -> void:
 	c.change_hat(1)
 	await frames(1)
 	ok("the row back after the hat row once the hat allows glasses", c.active_elements.find(p.glasses_picker_element) == c.active_elements.find(c.hat_picker_element) + 1, c.active_elements.map(func(e): return str(c.get_path_to(e))))
+	ok("the glasses the maska took off come back with the next hat", p.get_assigned_glasses() == "sunglasses", [c.customization_assigner.get_assigned_hat(), p.get_assigned_glasses()])
 	p.change_glasses(1)
-	ok("glasses allowed with next hat", p.get_assigned_glasses() == "sunglasses", [c.customization_assigner.get_assigned_hat(), p.get_assigned_glasses()])
+	ok("glasses allowed with next hat", p.get_assigned_glasses() == want[2], [c.customization_assigner.get_assigned_hat(), p.get_assigned_glasses()])
+	p.change_glasses(-1)
+	await _glasses_return(lobby, c, p)
 
 	if xc:
 		await _diving_helmet(c, p)
@@ -2126,6 +2129,9 @@ func _online_picker(P: GDScript, xc: bool) -> void:
 	var B: Array = O.NO_GLASSES_HATS
 	var before := ["traffic_cone", "sunglasses", "red"]
 	ok("a hat that blocks glasses takes them off", O.picked(before, 0, 1, lists3, B) == ["maska_helmet", "", "red"], O.picked(before, 0, 1, lists3, B))
+	ok("stepping off it puts the glasses back on", O.picked(["maska_helmet", "", "red"], 0, -1, lists3, B, "sunglasses") == before, O.picked(["maska_helmet", "", "red"], 0, -1, lists3, B, "sunglasses"))
+	ok("glasses kept from an older hat don't replace the ones worn", O.picked(before, 0, -1, lists3, B, "reading_glasses")[1] == "sunglasses")
+	ok("the suit row under that hat leaves the glasses off", O.picked(["maska_helmet", "", "red"], 2, 1, lists3, B, "sunglasses")[1] == "")
 	ok("the glasses row stays put under that hat", O.picked(["maska_helmet", "", "red"], 1, 1, lists3, B) == ["maska_helmet", "", "red"])
 	ok("glasses step under an ordinary hat", O.picked(["tophat", "", "red"], 1, 1, lists3, B) == ["tophat", "sunglasses", "red"])
 	ok("the suit steps alone", O.picked(before, 2, -1, lists3, B) == ["traffic_cone", "sunglasses", "purple"])
@@ -2155,6 +2161,50 @@ func _merged(P: GDScript) -> void:
 	ok("merged: a missing key is fine", P.merged(base, null)["list"] == base and P.merged(base, null)["ok"])
 	ok("merged: an empty list is fine", P.merged(base, [])["ok"])
 	ok("merged: not a list is dropped", P.merged(base, "x")["list"] == base and not P.merged(base, "x")["ok"])
+
+# Glasses come back past several blocking hats in a row, the player's own choice of none stays none, and the next
+# player in a seat doesn't get the last one's: the game's join resets the hat, which lifts the block.
+func _glasses_return(lobby, c, p) -> void:
+	say("step: glasses return")
+	var a = c.customization_assigner
+	var hat_before = str(a.get_assigned_hat())
+	for hat in ["maska_helmet", "rubiks_cube"]:
+		a.assign_hat(hat)
+		await frames(2)
+		ok("%s takes the glasses off" % hat, p.get_assigned_glasses() == "none" and _glasses_by_device().get(c.device) == "none", [p.get_assigned_glasses(), _glasses_by_device()])
+	a.assign_hat("none")
+	await frames(1)
+	ok("two blocking hats in a row, then the glasses are back", p.get_assigned_glasses() == "sunglasses" and _glasses_by_device().get(c.device) == "sunglasses", [p.get_assigned_glasses(), _glasses_by_device()])
+	a.assign_glasses("none")
+	await frames(1)
+	a.assign_hat("maska_helmet")
+	await frames(2)
+	a.assign_hat(hat_before)
+	await frames(2)
+	ok("no glasses before the blocking hat, none after it", p.get_assigned_glasses() == "none", p.get_assigned_glasses())
+	a.assign_glasses("sunglasses")
+	await frames(1)
+	var c1 = lobby.local_lobby_player_controls[1]
+	var a1 = c1.customization_assigner
+	for gap in [3, 0]:
+		lobby.join(2, true)
+		await frames(3)
+		c1._on_name_confirmed("ONE")
+		await frames(2)
+		a1.assign_hat("drill_sgt_hat")
+		a1.assign_glasses("sunglasses")
+		await frames(2)
+		a1.assign_hat("maska_helmet")
+		await frames(2)
+		lobby.leave(1)
+		if gap > 0:
+			await frames(gap)
+		lobby.join(3, true)
+		await frames(4)
+		var worn: Array = a1.bone_attachment_glasses.get_children().filter(func(g): return g.visible).map(func(g): return str(g.name))
+		ok("the next player in the seat, %d frames later, doesn't get the last one's glasses" % gap, c1.device == 3 and worn.is_empty(), [c1.device, str(a1.get_assigned_hat()), worn])
+		lobby.leave(1)
+		await frames(3)
 
 # More Cosmetics' diving helmet blocks glasses like the Maska. Its lobby
 # stepper turns the game's step into the helmet before this picker runs, so the

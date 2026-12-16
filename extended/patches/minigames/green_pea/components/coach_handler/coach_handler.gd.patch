@@ -69,7 +69,7 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
  	executing = false
  	reading = true
  
-@@ -76,6 +119,42 @@ func _on_execution_finished():
+@@ -76,6 +119,40 @@ func _on_execution_finished():
  
  func _on_player_acted(_network_id: int, seat_index: int):
  
@@ -83,14 +83,12 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
 +
 +	if not reading:
 +
-+		# [MP8] A glance that may catch two freezes each catch at its press and keeps watching: the shot
-+		# waits for a second catch or the glance's end (`_on_timer_timeout`). The game's pause makes later
-+		# presses do nothing; a bite already in flight still lands, and a plate it empties is safe.
++		# [MP8] A glance that may catch two keeps watching after the first: the coach draws at a second catch or
++		# the glance's end (`_on_timer_timeout`). A caught player eats on until their own trigger, as in the
++		# game, and an emptied plate jams it (green_pea_coach.gd).
 +		if _mp8_caught.has(_network_id):
 +			return
 +		_mp8_caught.append(_network_id)
-+		if _mp8_limit > 1:
-+			players[_network_id].pause_eating_rpc.rpc()
 +		if _mp8_caught.size() < _mp8_limit:
 +			_mp8_log("caught, watching on")
 +			return
@@ -112,7 +110,7 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
  	if executing:
  		return
  
-@@ -86,6 +165,11 @@ func _on_player_acted(_network_id: int, seat_index: int):
+@@ -86,6 +163,11 @@ func _on_player_acted(_network_id: int, seat_index: int):
  
  func _on_timer_timeout():
  
@@ -124,7 +122,7 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
  	if reading:
  
  		if randf() < fakeout_chance:
-@@ -99,6 +183,70 @@ func _on_timer_timeout():
+@@ -99,6 +181,73 @@ func _on_timer_timeout():
  
  	else:
  
@@ -160,15 +158,18 @@ diff --git a/minigames/green_pea/components/coach_handler/coach_handler.gd b/min
 +		timer.start(randf_range(min_read_time, max_read_time))
 +
 +
-+# [MP8] Shoots this glance's catches in the order caught: one by the game's own RPC, two by ours. A caught
-+# player who has left, or whose plate emptied since the catch, is skipped; false when nobody is left to shoot.
++# [MP8] Draws on this glance's catches in the order caught: one by the game's own RPC, two by ours. A caught
++# player who has left is skipped. False when nobody is left to draw on, or nobody is still eating: that ended the
++# round, and its last 3 s would cut the draw off.
 +func _mp8_shoot_caught() -> bool :
 +
 +	var seats := PackedInt32Array()
 +	for nid in _mp8_caught:
 +		var p = players.get(nid)
-+		if p != null and is_instance_valid(p) and not p.is_finished:
++		if p != null and is_instance_valid(p):
 +			seats.append(p.player_seat_position)
++	if players.values().all(func(p): return not is_instance_valid(p) or p.is_dead or p.is_finished):
++		seats.clear()
 +
 +	_mp8_log("shot, seats %s" % str(seats))
 +

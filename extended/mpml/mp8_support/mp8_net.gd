@@ -49,6 +49,9 @@ const TARGETS := {
 	"res://minigames/green_pea/components/coach_handler/coach_handler.gd": {
 		"mp8_shoot_players_rpc": Mode.ANY_PEER_LOCAL,
 	},
+	"res://minigames/green_pea/components/coach_handler/green_pea_coach.gd": {
+		"mp8_trigger_rpc": Mode.AUTHORITY_LOCAL,
+	},
 	"res://minigames/junk_platform/scripts/junk_platform.gd": {
 		"mp8_adjust_camera_rpc": Mode.AUTHORITY_REMOTE,
 		"mp8_set_junk_speed_rpc": Mode.ANY_PEER_LOCAL,

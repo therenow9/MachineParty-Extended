@@ -12,6 +12,10 @@ extends Node
 #   data, enet_backend.gd save_player_info); window=<x>,<y> (borderless, on top, 960x540 there; its lines carry
 #   the frame and the Unix time); mute_music; audio_rec=<file.wav> (Master recorded, saved at the end).
 
+# NP_JAM=1 in the environment: in Table Manners the host stages one glance (_stage_jam): a caught player whose
+#   plate empties during the draw, and at 6 or more a second one who is shot after. Each peer logs a TM line of
+#   what it shows a moment later, for comparing.
+
 const DEBUG_LOBBY := "res://scenes/debug_lobby/debug_lobby.tscn"
 # The online players' gameplay actions (project.godot); pause, debug and menu actions are left out.
 const PLAY_ACTIONS := ["confirm", "cancel", "space", "action_1", "action_2", "action_3", "action_4",
@@ -354,6 +358,8 @@ func _watch() -> void:
 			if NetworkManager.has_method("mp8_room_extended"):
 				say("ROOM extended=%s peers=%d" % [NetworkManager.call("mp8_room_extended"), multiplayer.get_peers().size()])
 			_probe_at = Time.get_ticks_msec() + PROBE_MS
+			if OS.get_environment("NP_JAM") == "1" and key.begins_with("GreenPea"):
+				_stage_jam(mg)
 		elif _probe_at > 0 and Time.get_ticks_msec() >= _probe_at:
 			_probe_at = 0
 			_probe(mg)
@@ -436,6 +442,53 @@ func _probe_suits(mg) -> void:
 		parts.append("%d:%s/%s%s" % [m.player_presence.network_id, m.player_presence.customization[2], a.assigned_suit_color,
 			" fallback" if blue and a.assigned_suit_color != "blue" else ""])
 	say("SUITS %s" % " ".join(parts))
+
+func _stage_jam(mg) -> void:
+	var h = mg.coach_handler
+	var alive := func() -> bool: return is_instance_valid(mg) and is_instance_valid(h)
+	# mg.player_characters is the host's alone.
+	var seated := func() -> Array: return h.coach.player_spawn_parent.get_children()
+	while alive.call() and not (seated.call().size() > 0 and seated.call().all(func(p): return p.active)):
+		await get_tree().process_frame
+	if not alive.call():
+		return
+	if multiplayer.is_server():
+		while alive.call() and not (h.reading and not h.executing and not h.timer.is_stopped() and h.timer.time_left > 0.5):
+			await get_tree().process_frame
+		if not alive.call():
+			return
+		# Everyone else's presses are refused on the host, so no random press is caught in between.
+		var who: Array = mg.player_characters.values().filter(func(p): return not p.is_dead and not p.is_finished)
+		who.reverse()
+		who = who.slice(0, 2 if who.size() >= 6 else 1)
+		for p in mg.player_characters.values():
+			p.is_player_being_executed = true
+		while who.any(func(p): return p.is_currently_eating):
+			await get_tree().process_frame
+		h.stop_reading_rpc.rpc()
+		h.reading = false
+		h.timer.start(3.0)
+		for p in who:
+			p.is_player_being_executed = false
+			p.try_fork_plate_rpc.rpc()
+			p.is_player_being_executed = true
+		say("TM staged seats %s" % str(who.map(func(p): return p.player_seat_position)))
+		await get_tree().create_timer(0.9).timeout
+		if not alive.call():
+			return
+		who[0].num_of_peas_eaten = who[0].total_num_of_peas - 5
+		who[0].num_of_peas_on_fork = 5
+		who[0].is_player_being_executed = false
+		who[0].try_fork_in_mouth_rpc.rpc()
+		await get_tree().create_timer(4.5).timeout
+	else:
+		while alive.call() and seated.call().all(func(p): return not p.is_finished):
+			await get_tree().process_frame
+		await get_tree().create_timer(4.5).timeout
+	if alive.call():
+		var rows: Array = seated.call().map(func(p): return "%d:%s%s%s" % [p.player_seat_position, "dead " if p.is_dead else "", "finished " if p.is_finished else "", "blood" if p.blood_decal_parent.visible else ""])
+		rows.sort()
+		say("TM shows %s" % ", ".join(PackedStringArray(rows)))
 
 # What each peer's own copy of an Extended minigame holds after its start, for the runner to compare with the
 # host's: relay calls the host sends from initialize() run inside the last client's player_loaded RPC.

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.3 (2026-12-16)
+
+Extended 1.3.3 comes with Better Couch Lobby 1.3.1, More Cosmetics 1.2.1 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (the last two unchanged).
+
+- **The version is `mp-extended-1.3.3`.** Players on 1.3.2 and 1.3.3 can't join each other; players without Extended still can, at 4 or fewer.
+
+**Changed:**
+
+- **Table Manners: empty your plate in time and the coach's gun jams.** If a caught player's plate is empty when he pulls the trigger, the gun clicks, he racks the slide, and they're safe. Otherwise they're shot as normal. This is built around the game's own scoring, where a plate emptied before the shot counts even if the coach then shoots you, so it's only a visual change, for an edge case that wasn't accounted for. The one exception: a last bite already on its way to your mouth at that moment now counts as finishing too. It applies at every player count while every player runs Extended.
+  - In 1.3.2 the coach still fired at 1 to 5 players, with the bang and the flash, and hit nobody. At 6 to 8 he skipped a player who had finished, so there could be no shot at all.
+  - A bite that lands just after the shot counts towards halfway again, as in the game. In 1.3.2 it didn't.
+- **Table Manners at 6 to 8: a caught player is no longer frozen,** and can keep eating until the trigger is pulled, as at 1 to 5. With two caught in one glance, each gets their own click or shot. 1.3.2's note below said a caught player's bites count at every player count; at 6 to 8 they were in fact frozen by the catch.
+
+**In the lobby:**
+
+- **Glasses come back after a hat that blocks them** (Better Couch Lobby 1.3.1): scroll past a hat that can't be worn with glasses, such as the Maska helmet, and the glasses you had picked return, in the couch lobby and the online one. The next player to take that seat doesn't get them.
+
+Thanks again to Jerry from the Machine Party Discord server, for Bug Hunting.
+
 ## 1.3.2 (2026-12-15)
 
 Extended 1.3.2 comes with More Cosmetics 1.2.1, Better Couch Lobby 1.3.0 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (both unchanged). There was no public 1.3.1.
