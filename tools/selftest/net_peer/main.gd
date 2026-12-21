@@ -41,6 +41,7 @@ var _finishing := false
 # When this load's host-side probe runs (ms), 0 once done.
 var _probe_at := 0
 var _last_outfits := ""
+var _last_seats := ""
 var _match_outfits := false
 # Long enough for the host's initialize and every client's sequence to land, even with 8 peers.
 const PROBE_MS := 8000
@@ -252,6 +253,15 @@ func _run() -> void:
 		await get_tree().create_timer(float(cfg.get("delay", "3"))).timeout
 		lobby._on_join_button_pressed()
 		say("JOINING")
+		# NP_DOUBLE_JOIN=<name>: that joiner sends the lobby's join a second time once seated, as a
+		# doubled handshake or another mod calling it would.
+		if OS.get_environment("NP_DOUBLE_JOIN") == String(cfg.get("name", "")):
+			while is_instance_valid(lobby) and not lobby.player_order_by_seat.values().has(multiplayer.get_unique_id()):
+				await get_tree().create_timer(0.5).timeout
+			await get_tree().create_timer(2.0).timeout
+			if is_instance_valid(lobby):
+				lobby.player_joined_lobby_rpc.rpc_id(1, multiplayer.get_unique_id())
+				say("DOUBLE_JOIN sent")
 	while not _ended:
 		await get_tree().create_timer(0.5).timeout
 		_watch()
@@ -287,6 +297,22 @@ func _lobby_outfits(scene: Node) -> void:
 		_last_outfits = line
 		say("OUTFITS lobby %s" % line)
 
+# Each lobby seat's peer id and the name its join data carries, on a change.
+func _lobby_seats(scene: Node) -> void:
+	var b = NetworkManager.active_backend
+	if b == null:
+		return
+	var parts := PackedStringArray()
+	for seat in scene.player_order_by_seat.keys():
+		var id: int = scene.player_order_by_seat[seat]
+		if id > 0:
+			var d = b.connected_players.get(id)
+			parts.append("%d:%d:%s" % [seat, id, d.get("name", "?") if d is Dictionary else "gone"])
+	var line := " ".join(parts)
+	if line != _last_seats:
+		_last_seats = line
+		say("SEATS u=%.1f %s" % [Time.get_unix_time_from_system(), line])
+
 func _seated(lobby) -> int:
 	return lobby.player_order_by_seat.values().filter(func(v): return v > 0).size()
 
@@ -319,6 +345,7 @@ func _watch() -> void:
 		return
 	if "player_order_by_seat" in scene:
 		_lobby_outfits(scene)
+		_lobby_seats(scene)
 	var sm = scene.get("state_machine")
 	if sm != null and sm.get("current_state") != null:
 		var im = scene.get("intermission_manager")

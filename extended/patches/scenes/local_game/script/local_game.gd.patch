@@ -20,7 +20,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
 +	Globals.MinigameIdentifier.GreenPea: 0.75,
 +}
 +const MP8_MINIGAME_SCORE_SCALE_BY_COUNT: Dictionary = {
-+	Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.7},
++	Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.6},
 +}
 +
  func _ready() -> void :

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.4 (2026-12-21)
+
+Extended 1.3.4 comes with Better Couch Lobby 1.3.1, More Cosmetics 1.2.1 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (all three unchanged).
+
+- **The version is `mp-extended-1.3.4`.** Players on 1.3.3 and 1.3.4 can't join each other; players without Extended still can, at 4 or fewer.
+
+**Changed:**
+
+- **Smoke Break at 5 to 8: nobody sits on air.** Every player count now uses the 8-player seats, with gaps where players are missing, so everyone sits on the bench, the round seat in the corner or a crate. In 1.3.3 two players hovered beside the crates at 5 and at 7, and one at 8.
+  - The player on the round seat sits in its middle, where the game seats him at 1 to 4. He was perched on its front edge.
+  - The crates at the two ends are centred under their players, and at 8 a third crate holds the seat that had none.
+  - A shot player's blood shows at their seat. The game's own four seats move at 5 to 8, and their blood stayed where the game has them, up to 1.7 m from the player; each seat now dies and bleeds as the game's seat nearest it does.
+- **Debris Platforms at 5 to 8: no cube storm late in a round.** Cubes in play are capped at 10 per living player, the game's 40 over its 4 decks, and a cube resting on a living player's deck stays there rather than being taken back and dropped again. Late in a round 1.3.3 dropped about 20 cubes a minute on each deck left, where the game drops about 1; now it's close to the game's. 7 and 8 players keep the refill from 1.3.0.
+- **Duck Hunt at 5 to 8: shooting every duck pays the hunters a bonus,** as the game's +1 does at 1 to 4: 2 points to each hunter, before Duck Hunt's scale. So that Duck Hunt still counts as much as the game's, it counts 0.6 of its points at 6 players (was 0.7); 5, 7 and 8 are unchanged.
+- **The online lobby no longer lists a player twice.** In the game's own lobby, a player who rejoined quickly, or whose join reached the host twice, got a second seat until the host dropped the old connection. When the host runs Extended, at any player count, a joining player who already holds a seat takes that seat.
+
+Thanks to Joe the Butcher from the Machine Party Discord server, for reporting the duplicate player in the online lobby.
+
 ## 1.3.3 (2026-12-16)
 
 Extended 1.3.3 comes with Better Couch Lobby 1.3.1, More Cosmetics 1.2.1 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (the last two unchanged).

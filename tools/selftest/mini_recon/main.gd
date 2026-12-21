@@ -37,6 +37,27 @@ const BUILT := [
 	[Vector2(0.46, 3.48), -52.5], [Vector2(3.15, 0.41), 22.5],
 ]
 const ARC_ORDER := [4, 2, 6, 1, 0, 5, 7, 3]
+# Candidate layouts for the seats over nothing (SB_LAYOUT crates, supports, one): [x, z, yaw] per seat index.
+# The game's 4 seats where the game has them, at 4 players: on the seat device, the bench twice, its crate.
+const GAME4 := [[2.88, 2.20, 0.0], [1.55, 3.42, -60.0], [-0.63, 3.55, -45.0], [2.87, 0.19, 30.0]]
+# Today's 8 (MP8_SEATS_BAKED's), every seat on the bench, a prop or a crate once seat 5 has one.
+const EIGHT := [[2.52, 2.46, 3.6], [1.58, 3.40, -29.1], [-1.09, 3.56, -60.0], [3.41, -1.42, 30.0],
+	[-2.42, 3.58, -60.0], [3.02, 1.22, 17.7], [0.25, 3.49, -54.0], [3.22, -0.10, 24.6]]
+# "supports": the game's supports first. 5 is the game's 4 and a crate seat at the bench's left end; 6 is
+# today's; 7 is today's 8 without its seat 5 (8's seat 7 becomes 5, 6 stays 6). "one": 8's seats at every count.
+const SUPPORTS := {
+	5: [GAME4[0], GAME4[1], GAME4[2], GAME4[3], EIGHT[4]],
+	7: [EIGHT[0], EIGHT[1], EIGHT[2], EIGHT[3], EIGHT[4], EIGHT[7], EIGHT[6]],
+	8: EIGHT,
+}
+const ONE := {
+	5: [EIGHT[0], EIGHT[6], EIGHT[7], EIGHT[3], EIGHT[4]],
+	6: [EIGHT[0], EIGHT[1], EIGHT[2], EIGHT[3], EIGHT[4], EIGHT[7]],
+	7: [EIGHT[0], EIGHT[1], EIGHT[2], EIGHT[3], EIGHT[4], EIGHT[7], EIGHT[6]],
+	8: EIGHT,
+}
+# A seat whose hips are more than this above what is under them sits on nothing.
+const HOVER := 0.3
 const WIDE := 0.4
 # The hunter's spot (online and couch alike): x 0 with one hunter, -2 and 2 with two
 const HUNTER_Y := 19.629
@@ -359,6 +380,37 @@ func _even(n: int, wide: float) -> Dictionary:
 
 func _layout(name: String) -> void:
 	var n: int = _mg.player_spawn_positions.size()
+	var tuned: String = OS.get_environment("SB_T_" + name)
+	if (name in ["crates", "supports", "one"] or tuned != "") and n > 4:
+		var table = null
+		if name == "supports":
+			table = SUPPORTS.get(n)
+		elif name == "one":
+			table = ONE.get(n)
+		elif tuned != "":
+			# SB_T_<name>: an 8-seat table as JSON [[x, z, yaw], ...]; 5-7 take ONE's subsets of it.
+			var eight: Array = JSON.parse_string(tuned)
+			table = []
+			for row in ONE[n]:
+				table.append(eight[EIGHT.find(row)])
+		if table != null:
+			for slot in table.size():
+				_mg.mp8_move_seat_rpc(slot, Vector2(table[slot][0], table[slot][1]), table[slot][2])
+		# Every added crate off; then a crate under each seat with nothing under it
+		for c in _mg.get("_mp8_crates").values():
+			if c != null and is_instance_valid(c):
+				(c as Node3D).visible = false
+		for c in _new_crates:
+			if is_instance_valid(c):
+				c.queue_free()
+		_new_crates.clear()
+		await _wait(0.5)
+		for p in _players():
+			var hips := _hips(p)
+			var hit: Array = _drops(hips)
+			if hit.is_empty() or hit[0][0] > HOVER:
+				_crate_under(p.active_player_seat_index, hips)
+		await _wait(0.3)
 	if name in ["even", "even_wide"] and n > 4 and _mg.has_method("mp8_move_seat_rpc"):
 		var want := _even(n, WIDE if name == "even_wide" else 0.0)
 		for slot in want:
@@ -426,8 +478,14 @@ func _smoke() -> void:
 		_tag_overlap(ps)
 		for opt in OS.get_environment("SB_TAGS").split(",", false):
 			await _tag_option(ps, lay, opt)
+		_under(ps, lay)
+		if OS.get_environment("SB_CLOSE") != "":
+			await _closeups(ps, lay)
 		await _cough_shot(ps, lay)
 		await _survey(ps, lay)
+	var shoot := OS.get_environment("SB_SHOOT").split(",", false)
+	if not shoot.is_empty():
+		await _shoot_shot(ps, Array(shoot).map(func(x): return int(x)))
 	say("DONE")
 	get_tree().quit()
 
@@ -497,6 +555,28 @@ func _text_size(l: Label3D) -> Vector2:
 	sz += Vector2(l.outline_size, l.outline_size)
 	var sc := l.global_transform.basis.get_scale()
 	return Vector2(sz.x * l.pixel_size * sc.x, sz.y * l.pixel_size * sc.y)
+
+# SB_SHOOT: the trolley's own shot at each listed seat index (the death, the blood on the player, the seat's
+# decal set and the fan's), then the window shot; each seat's decal set logged against its seat.
+func _shoot_shot(ps: Array, seats: Array) -> void:
+	var t: Node = _mg._mp8_find_trolley()
+	if t == null:
+		say("shoot: no trolley")
+		return
+	get_tree().paused = false
+	for si in seats:
+		var sets: Array = t.blood_decals_by_seat_index_array
+		var st = sets[si] if si < sets.size() else null
+		var sp: Vector3 = _mg.player_spawn_positions[si].global_position
+		say("SHOOT seat %d at (%.2f, %.2f): decal set %s, fan seats %s" % [si, sp.x, sp.z,
+			("(%.2f, %.2f, %.2f)" % [st.global_position.x, st.global_position.y, st.global_position.z]) if st != null else "none",
+			str(t.get("_mp8_fan_seats"))])
+		await t.shoot_player(si)
+	await _wait(1.6)
+	for p in ps:
+		say("SHOT seat %d plays %s" % [p.active_player_seat_index, p.anim_handler.anim_player.current_animation])
+	get_tree().paused = true
+	await _window_shot("shot_" + "_".join(seats.map(func(x): return str(x))))
 
 func _cough_shot(ps: Array, lay: String) -> void:
 	for p in ps:
@@ -615,6 +695,147 @@ func _clearance(ps: Array) -> void:
 							worst_at = "%s/%s" % [ai, aj]
 				res.append("%s idle %.2f, worst %.2f (%s)" % [part, idle, worst, worst_at])
 			say("CLEAR seats %d-%d, %.2f m apart: %s" % [ps[i].active_player_seat_index, ps[j].active_player_seat_index, d, "; ".join(res)])
+
+var _new_crates: Array = []
+
+# A copy of the game's crate (the one its seat 3 sits on), its box centred under the hips, turned as the original.
+func _crate_under(seat: int, hips: Vector3) -> void:
+	var src: Node3D = _mg.get_node_or_null(_mg.MP8_CRATE_PATH) as Node3D
+	if src == null:
+		say("no crate at %s" % _mg.MP8_CRATE_PATH)
+		return
+	var box := _box(src)
+	var dup: Node3D = src.duplicate()
+	dup.name = "ReconCrate%d" % seat
+	src.get_parent().add_child(dup)
+	var c := box.get_center()
+	dup.global_position = src.global_position + Vector3(hips.x - c.x, 0.0, hips.z - c.z)
+	dup.visible = true
+	_new_crates.append(dup)
+	say("crate for seat %d at (%.2f, %.2f, %.2f) yaw %.1f, box %.2f x %.2f x %.2f" % [seat, dup.global_position.x, dup.global_position.y, dup.global_position.z, rad_to_deg(dup.global_rotation.y), box.size.x, box.size.y, box.size.z])
+
+func _box(n: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var x: Node = stack.pop_back()
+		if x is MeshInstance3D and (x as MeshInstance3D).mesh != null:
+			var b: AABB = (x as MeshInstance3D).global_transform * (x as MeshInstance3D).get_aabb()
+			out = b if first else out.merge(b)
+			first = false
+		stack.append_array(x.get_children())
+	return out
+
+func _hips(p: Node) -> Vector3:
+	var sk: Skeleton3D = p.get_node_or_null(SKELETON)
+	if sk != null:
+		for b in sk.get_bone_count():
+			var bn := sk.get_bone_name(b).to_lower()
+			if bn.contains("hips") or bn.contains("pelvis"):
+				return sk.global_transform * sk.get_bone_global_pose(b).origin
+	return p.global_position + Vector3.UP * 0.6
+
+# Every visible scenery mesh under the point, nearest first: [drop below it, name].
+func _drops(hips: Vector3) -> Array:
+	var hits: Array = []
+	var stack: Array = [_mg]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n.get("active_player_seat_index") != null:
+			continue
+		stack.append_array(n.get_children())
+		if not (n is MeshInstance3D) or (n as MeshInstance3D).mesh == null or not (n as MeshInstance3D).is_visible_in_tree():
+			continue
+		var mi: MeshInstance3D = n
+		var box: AABB = mi.global_transform * mi.get_aabb()
+		if hips.x < box.position.x or hips.x > box.end.x or hips.z < box.position.z or hips.z > box.end.z or box.position.y > hips.y:
+			continue
+		var f: PackedVector3Array = mi.mesh.get_faces()
+		var xf: Transform3D = mi.global_transform
+		var best := INF
+		for k in range(0, f.size(), 3):
+			var hit = Geometry3D.ray_intersects_triangle(hips + Vector3.UP * 0.05, Vector3.DOWN, xf * f[k], xf * f[k + 1], xf * f[k + 2])
+			if hit != null:
+				best = minf(best, hips.y - (hit as Vector3).y)
+		if best < INF:
+			var nm := String(mi.name)
+			var up: Node = mi.get_parent()
+			if up != null and String(up.name).begins_with("ReconCrate"):
+				nm = String(up.name)
+			hits.append([best, nm])
+	hits.sort_custom(func(a, b): return a[0] < b[0])
+	return hits
+
+# The seat device's oriented box in the floor plane: its centre, its axes' directions and half lengths, and
+# the top face's height, so a seat can be put in its middle.
+func _device() -> void:
+	var stack: Array = [_mg]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		if not (n is MeshInstance3D) or String(n.name) != "seat device":
+			continue
+		var mi: MeshInstance3D = n
+		var bx: AABB = mi.get_aabb()
+		var xf: Transform3D = mi.global_transform
+		var c: Vector3 = xf * bx.get_center()
+		var parts := PackedStringArray()
+		for k in 3:
+			var ax: Vector3 = xf.basis[k] * bx.size[k] * 0.5
+			parts.append("axis%d dir(%.3f,%.3f,%.3f) half %.2f" % [k, ax.normalized().x, ax.normalized().y, ax.normalized().z, ax.length()])
+		var f: PackedVector3Array = mi.mesh.get_faces()
+		var top := -INF
+		for v in f:
+			top = maxf(top, (xf * v).y)
+		say("DEVICE %s centre (%.2f,%.2f,%.2f) top %.2f %s" % [mi.get_path(), c.x, c.y, c.z, top, ", ".join(parts)])
+		for k in 3:
+			var ax: Vector3 = xf.basis[k] * bx.size[k] * 0.5
+			if absf(ax.normalized().y) > 0.5:
+				continue
+			var prof := PackedStringArray()
+			for s in range(-10, 11):
+				var at: Vector3 = Vector3(c.x, 3.0, c.z) + Vector3(ax.x, 0.0, ax.z) * (s / 10.0)
+				var best := -INF
+				for j in range(0, f.size(), 3):
+					var hit = Geometry3D.ray_intersects_triangle(at, Vector3.DOWN, xf * f[j], xf * f[j + 1], xf * f[j + 2])
+					if hit != null:
+						best = maxf(best, (hit as Vector3).y)
+				prof.append("%.1f:%s" % [s / 10.0, "-" if best == -INF else "%.2f" % best])
+			say("DEVICE profile axis%d (%.2f,%.2f)..(%.2f,%.2f): %s" % [k, c.x - ax.x, c.z - ax.z, c.x + ax.x, c.z + ax.z, " ".join(prof)])
+
+# What each seated player sits on: a ray straight down from the hips against the scenery's own triangles
+# (the bench may have no collider), every mesh it crosses with its drop below the hips; the first is the seat.
+func _under(ps: Array, lay: String) -> void:
+	_device()
+	for p in ps:
+		var hips := _hips(p)
+		var parts := PackedStringArray()
+		for h in _drops(hips).slice(0, 4):
+			parts.append("%s %.2f" % [h[1], h[0]])
+		say("UNDER %s seat %d hips (%.2f,%.2f,%.2f): %s" % [lay, p.active_player_seat_index, hips.x, hips.y, hips.z, ", ".join(parts) if not parts.is_empty() else "nothing"])
+
+# SB_CLOSE=1: one camera per seated player, low in front of the hips and looking down at them, so what
+# they sit on (or the gap under them) shows; the room's middle is the survey camera's.
+func _closeups(ps: Array, lay: String) -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1280, 960)
+	vp.world_3d = get_viewport().get_camera_3d().get_world_3d()
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var cam := Camera3D.new()
+	cam.fov = 55.0
+	vp.add_child(cam)
+	cam.current = true
+	for p in ps:
+		var hips := _hips(p)
+		var out := Vector3(0.8 - hips.x, 0.0, 1.4 - hips.z).normalized()
+		cam.global_position = hips + out * 1.6 + Vector3.UP * 0.1
+		cam.look_at(hips + Vector3.DOWN * 0.45, Vector3.UP)
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(_dir.path_join("close_%s_%d.png" % [lay, p.active_player_seat_index]))
+	vp.queue_free()
 
 func _survey(ps: Array, lay: String) -> void:
 	var cam := Camera3D.new()

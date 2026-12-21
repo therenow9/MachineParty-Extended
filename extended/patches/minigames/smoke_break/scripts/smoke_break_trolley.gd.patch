@@ -1,18 +1,18 @@
 diff --git a/minigames/smoke_break/scripts/smoke_break_trolley.gd b/minigames/smoke_break/scripts/smoke_break_trolley.gd
 --- a/minigames/smoke_break/scripts/smoke_break_trolley.gd
 +++ b/minigames/smoke_break/scripts/smoke_break_trolley.gd
-@@ -22,6 +22,65 @@ class_name SmokeBreak_Trolley extends Node
+@@ -22,6 +22,71 @@ class_name SmokeBreak_Trolley extends Node
  
  var smoke_particle_active_index = -1
  
-+# [MP8] Seats whose death shows the fan blood decal. The game hardcodes seats 1 and 2; an added
-+# seat counts when its template is seat 1 or 2.
++# [MP8] Seats whose death shows the fan blood decal. The game hardcodes seats 1 and 2; at 5-8 a seat
++# counts when the game's seat nearest it is seat 1 or 2.
 +var _mp8_fan_seats: Array[int] = [1, 2]
 +
 +
 +# [MP8] Called from the minigame's _ready() with the extended seat tables. The trolley cannot extend
 +# them in its own _ready(): it is a child of the minigame's root, so it is ready before the new seats exist.
-+func mp8_extend_seat_arrays(new_rots: Array, seats: Array) -> void :
++func mp8_extend_seat_arrays(new_rots: Array, seats: Array, game_seat_pos: Array) -> void :
 +
 +	# Revolver angles: the whole table is replaced (the first 4 are the game's)
 +	var typed: Array[Vector3] = []
@@ -20,42 +20,48 @@ diff --git a/minigames/smoke_break/scripts/smoke_break_trolley.gd b/minigames/sm
 +		typed.append(r as Vector3)
 +	rot_by_seat_index_array = typed
 +
-+	# Blood decals: one copied set per added seat, moved to that seat
++	# Blood decals: each seat shows the set of the game's seat nearest it (where the game puts that seat),
++	# moved by the seat's offset from it. The game's own sets move with their seats, as seats 0-3 move at 5-8;
++	# a seat whose nearest is another seat gets a copy of that one's set.
++	if game_seat_pos.size() < mini(4, seats.size()):
++		push_warning("[MP8] Smoke Break trolley: %d of the game's seat positions, blood decals not extended" % game_seat_pos.size())
++		return
++	var home: Array[Vector3] = []
++	for i in mini(4, seats.size()):
++		home.append(game_seat_pos[i])
++	var sets: Array[Node3D] = blood_decals_by_seat_index_array.duplicate()
++	var set_pos: Array[Vector3] = []
++	for st in sets:
++		set_pos.append(st.global_position if st != null and is_instance_valid(st) else Vector3.ZERO)
++	var out: Array[Node3D] = []
 +	var made := PackedStringArray()
-+	while blood_decals_by_seat_index_array.size() < seats.size():
-+
-+		var idx: int = blood_decals_by_seat_index_array.size()
++	_mp8_fan_seats.clear()
++	for idx in seats.size():
 +		var seat_pos: Vector3 = (seats[idx] as Node3D).global_position
-+
-+		# The nearest original seat's set is the template
 +		var src_i: int = 0
 +		var bd: float = INF
-+		for i in mini(4, seats.size()):
-+			var d: float = seat_pos.distance_to((seats[i] as Node3D).global_position)
-+			if d < bd and i < blood_decals_by_seat_index_array.size():
++		for i in mini(home.size(), sets.size()):
++			var d: float = seat_pos.distance_to(home[i])
++			if d < bd:
 +				bd = d
 +				src_i = i
-+
-+		var src: Node3D = blood_decals_by_seat_index_array[src_i]
-+		if src == null or not is_instance_valid(src):
-+			blood_decals_by_seat_index_array.append(null)
-+			continue
-+
-+		var dup: Node3D = src.duplicate()
-+		dup.name = "MP8BloodSeat%d" % idx
-+		src.get_parent().add_child(dup)
-+		# The decals are children of the set's node, so moving it carries them all
-+		dup.global_position = src.global_position + (
-+			seat_pos - (seats[src_i] as Node3D).global_position
-+		)
-+		dup.visible = false
-+		blood_decals_by_seat_index_array.append(dup)
-+
-+		# A copy of seat 1 or 2 faces the fan too
 +		if src_i in [1, 2]:
 +			_mp8_fan_seats.append(idx)
-+
-+		made.append("seat %d from seat %d" % [idx, src_i])
++		var src: Node3D = sets[src_i] if src_i < sets.size() else null
++		if src == null or not is_instance_valid(src):
++			out.append(null)
++			continue
++		var st: Node3D = src
++		if idx != src_i:
++			st = src.duplicate()
++			st.name = "MP8BloodSeat%d" % idx
++			src.get_parent().add_child(st)
++			st.visible = false
++			made.append("seat %d from seat %d" % [idx, src_i])
++		# The decals are children of the set's node, so moving it carries them all
++		st.global_position = set_pos[src_i] + (seat_pos - home[src_i])
++		out.append(st)
++	blood_decals_by_seat_index_array = out
 +
 +	print("[MP8] Smoke Break trolley: %d revolver angles / %d blood decal sets (new: %s) / %d smoke particles (reused modulo) / fan seats %s" % [
 +		rot_by_seat_index_array.size(), blood_decals_by_seat_index_array.size(),
@@ -67,7 +73,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break_trolley.gd b/minigames/sm
  @rpc("any_peer", "call_local", "reliable")
  func eliminate_players_routine_rpc(player_seats_to_eliminate):
  
-@@ -44,6 +103,62 @@ func setup_trolley():
+@@ -44,6 +109,62 @@ func setup_trolley():
  
  func shoot_player(seat: int):
  
@@ -119,8 +125,8 @@ diff --git a/minigames/smoke_break/scripts/smoke_break_trolley.gd b/minigames/sm
 +		if bd != null and is_instance_valid(bd):
 +			bd.visible = true
 +
-+	# [MP8] The game hardcodes `seat in [1, 2]`, the two seats facing the fan; _mp8_fan_seats adds
-+	# the seats copied from them (it is [1, 2] with 4 players or fewer).
++	# [MP8] The game hardcodes `seat in [1, 2]`, the two seats facing the fan; at 5-8 _mp8_fan_seats holds
++	# the seats nearest the game's seats 1 and 2 (it is [1, 2] with 4 players or fewer).
 +	if si in _mp8_fan_seats:
 +		blood_decal_fan.visible = true
 +

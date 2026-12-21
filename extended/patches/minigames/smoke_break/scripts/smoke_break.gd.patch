@@ -1,7 +1,7 @@
 diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_break/scripts/smoke_break.gd
 --- a/minigames/smoke_break/scripts/smoke_break.gd
 +++ b/minigames/smoke_break/scripts/smoke_break.gd
-@@ -28,9 +28,105 @@ var active_players: Array[SmokeBreakPlayer]
+@@ -28,9 +28,111 @@ var active_players: Array[SmokeBreakPlayer]
  var finished_players: Array[SmokeBreakPlayer]
  var player_scores: Dictionary[int, int]
  
@@ -26,46 +26,46 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +const MP8_CRATE_PATH: String = "smoke break near final3/base mesh/crate1_003"
 +
 +# [MP8] Seat indexes that get a crate. The panel and seat tags show index + 1, so these are seats 4
-+# and 5; the game's seats sit on scenery and the other added seats need none. X in the seat editor
-+# hides or shows a crate without changing this list.
++# and 5; the game's seats sit on scenery, and another seat gets one only where its row (MP8_SEATS_BAKED
++# or the seat file) places one. X in the seat editor hides or shows a crate without changing this list.
 +const MP8_CRATE_SEATS: Array[int] = [3, 4]
 +
-+# [MP8] One seat layout per player count, spaced evenly along the bench between the crate seats so
-+# neighbours' feet stay apart. Every peer must lay out the same seats, and only the placing peer has
-+# a seat file, so the rest use this. Row = [Vector2(x, z), yaw, has crate, crate position or null,
-+# crate yaw], the file's columns.
++# [MP8] One layout for 5-8: 8's seats, 5-7 leaving some empty, each on the bench, the corner's round
++# seat (the hips where the game's own seat puts them) or a crate, so nobody sits on air. Every peer
++# lays out the same seats and only the placing peer has a seat file, so the rest use this.
++# Row = [Vector2(x, z), yaw, has crate, crate position or null, crate yaw], the file's columns.
 +const MP8_SEATS_BAKED: Dictionary = {
 +	5: [
-+		[Vector2(3.08, 0.86), 19.9, false, null, 0.0],
-+		[Vector2(2.11, 2.94), -10.1, false, null, 0.0],
-+		[Vector2(-0.12, 3.52), -56.5, false, null, 0.0],
-+		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
-+		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
++		[Vector2(2.97, 2.44), 20.0, false, null, 0.0],
++		[Vector2(0.25, 3.49), -54.0, false, null, 0.0],
++		[Vector2(3.22, -0.10), 24.6, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.96, 0.00, -1.89), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-1.95, 0.00, 4.13), 113.5],
 +	],
 +	6: [
-+		[Vector2(2.66, 2.21), 7.4, false, null, 0.0],
-+		[Vector2(1.28, 3.43), -35.6, false, null, 0.0],
-+		[Vector2(-0.57, 3.55), -59.6, false, null, 0.0],
-+		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
-+		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
-+		[Vector2(3.15, 0.42), 22.5, false, null, 0.0],
++		[Vector2(2.97, 2.44), 20.0, false, null, 0.0],
++		[Vector2(1.58, 3.40), -55.0, false, null, 0.0],
++		[Vector2(-1.09, 3.56), -60.0, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.96, 0.00, -1.89), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-1.95, 0.00, 4.13), 113.5],
++		[Vector2(3.22, -0.10), 24.6, false, null, 0.0],
 +	],
 +	7: [
-+		[Vector2(2.96, 1.64), 15.3, false, null, 0.0],
-+		[Vector2(2.12, 2.93), -9.8, false, null, 0.0],
-+		[Vector2(-0.88, 3.55), -60.0, false, null, 0.0],
-+		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
-+		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
-+		[Vector2(3.19, 0.11), 23.7, false, null, 0.0],
-+		[Vector2(0.67, 3.47), -48.2, false, null, 0.0],
++		[Vector2(2.97, 2.44), 20.0, false, null, 0.0],
++		[Vector2(1.58, 3.40), -55.0, false, null, 0.0],
++		[Vector2(-1.09, 3.56), -60.0, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.96, 0.00, -1.89), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-1.95, 0.00, 4.13), 113.5],
++		[Vector2(3.22, -0.10), 24.6, false, null, 0.0],
++		[Vector2(0.25, 3.49), -54.0, false, null, 0.0],
 +	],
 +	8: [
-+		[Vector2(2.52, 2.46), 3.6, false, null, 0.0],
-+		[Vector2(1.58, 3.40), -29.1, false, null, 0.0],
++		[Vector2(2.97, 2.44), 20.0, false, null, 0.0],
++		[Vector2(1.58, 3.40), -55.0, false, null, 0.0],
 +		[Vector2(-1.09, 3.56), -60.0, false, null, 0.0],
-+		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.76, 0.00, -2.01), 113.5],
-+		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-2.27, 0.00, 3.91), 113.5],
-+		[Vector2(3.02, 1.22), 17.7, false, null, 0.0],
++		[Vector2(3.41, -1.42), 30.0, true, Vector3(3.96, 0.00, -1.89), 113.5],
++		[Vector2(-2.42, 3.58), -60.0, true, Vector3(-1.95, 0.00, 4.13), 113.5],
++		[Vector2(3.02, 1.22), 17.7, true, Vector3(3.66, 0.00, 0.88), 113.5],
 +		[Vector2(0.25, 3.49), -54.0, false, null, 0.0],
 +		[Vector2(3.22, -0.10), 24.6, false, null, 0.0],
 +	],
@@ -74,10 +74,16 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +# The spawns are an @export array the generic spawn fill would populate; this minigame manages its
 +# own, so the flag is set at declaration (in _ready() could be too late).
 +var mp8_owns_spawns: bool = true
++# The game's 4 seats' death animations, copied from anim_handler's match; keep them identical
++const MP8_GAME_DEATH_ANIMS: Array[String] = ["death_window", "death_fan", "death_fan", "death_window"]
 +var mp8_player_count: int = 0
-+# Seat index -> death animation: the game's match for 0-3, the nearest original seat's for the rest
++# Seat index -> death animation: the game's match for its own seats, the nearest of the game's seats'
++# for a seat Extended places (the game's 4 included, which move at 5-8)
 +var mp8_death_anim_by_seat: Array[String] = []
-+# Seat index -> its crate (only the seats in MP8_CRATE_SEATS)
++# Where the game puts its 4 seats, read before any moves: deaths, finish looks and blood follow the
++# nearest of these, so a seat plays the game's animation for the spot it sits in.
++var _mp8_game_seat_pos: Array[Vector3] = []
++# Seat index -> its crate (the seats in MP8_CRATE_SEATS and any whose row places one)
 +var _mp8_crates: Dictionary = {}
 +# Crate offset from the seat, measured from seat 3 and its crate before any seat moves
 +var _mp8_crate_offset: Vector3 = Vector3.ZERO
@@ -107,7 +113,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
  	round_play_state.timer_updated.connect(_on_timer_updated)
  
  	if multiplayer.is_server():
-@@ -82,8 +178,713 @@ func all_players_loaded():
+@@ -82,8 +184,720 @@ func all_players_loaded():
  	is_all_player_loaded = true
  	minigame_ready.emit(multiplayer.get_unique_id())
  
@@ -137,8 +143,11 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +		mp8_player_count,
 +	])
 +
-+	# The game's 4 death animations, copied from anim_handler's match; keep them identical
-+	mp8_death_anim_by_seat = ["death_window", "death_fan", "death_fan", "death_window"]
++	mp8_death_anim_by_seat.assign(MP8_GAME_DEATH_ANIMS)
++
++	_mp8_game_seat_pos.clear()
++	for gi in mini(4, player_spawn_positions.size()):
++		_mp8_game_seat_pos.append(player_spawn_positions[gi].global_position)
 +
 +	# [MP8] Measure the crate offset before any seat moves: the game's seat 3 sits on this crate.
 +	var _src_crate: Node3D = get_node_or_null(MP8_CRATE_PATH) as Node3D
@@ -206,7 +215,9 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +			else:
 +				rots.append(Vector3(d0, 0.0, 0.0))
 +
-+			if i >= mp8_death_anim_by_seat.size():
++			if i < mp8_death_anim_by_seat.size():
++				mp8_death_anim_by_seat[i] = _mp8_nearest_vanilla_anim(pos3)
++			else:
 +				mp8_death_anim_by_seat.append(_mp8_nearest_vanilla_anim(pos3))
 +
 +			added.append("seat%d(%.2f,%.2f) angle %.1f°%s" % [
@@ -256,9 +267,15 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +			idx, mid_pos.x, mid_pos.z, mid_deg, mp8_death_anim_by_seat[idx]
 +		])
 +
-+	# [MP8] Crates go in once every seat is in its final place, only under MP8_CRATE_SEATS. Not in
-+	# the seat loops: the game's seats skip them, and index 3 is one of the game's seats.
-+	for ci in MP8_CRATE_SEATS:
++	# [MP8] Crates go in once every seat is in its final place: under MP8_CRATE_SEATS, and under any
++	# other seat whose row places one. Not in the seat loops: the game's seats skip them, and index 3
++	# is one of the game's seats.
++	var crate_seats: Array[int] = MP8_CRATE_SEATS.duplicate()
++	for si in mini(saved.size(), player_spawn_positions.size()):
++		var srow0: Dictionary = saved[si]
++		if not crate_seats.has(si) and bool(srow0.get("crate", false)) and srow0.has("crate_pos"):
++			crate_seats.append(si)
++	for ci in crate_seats:
 +		if ci < 0 or ci >= player_spawn_positions.size():
 +			continue
 +		_mp8_make_crate(ci, player_spawn_positions[ci].global_position)
@@ -273,7 +290,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +
 +	# Hand the extended tables to the trolley, which owns the decal nodes to copy
 +	if trolley.has_method("mp8_extend_seat_arrays"):
-+		trolley.call("mp8_extend_seat_arrays", rots, player_spawn_positions)
++		trolley.call("mp8_extend_seat_arrays", rots, player_spawn_positions, _mp8_game_seat_pos)
 +	else:
 +		push_warning("[MP8] Smoke Break: the trolley has no mp8_extend_seat_arrays, angles and blood decals not extended - patch incomplete?")
 +
@@ -733,10 +750,6 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +# it sits as in the game without knowing its absolute height. The game's own props are untouched.
 +func _mp8_make_crate(seat_idx: int, seat_pos: Vector3) -> void :
 +
-+	# Only the seats in MP8_CRATE_SEATS
-+	if not MP8_CRATE_SEATS.has(seat_idx):
-+		return
-+
 +	var src: Node3D = get_node_or_null(MP8_CRATE_PATH) as Node3D
 +	if src == null:
 +		push_warning("[MP8] Smoke Break: crate %s not found, seat %d gets none" % [MP8_CRATE_PATH, seat_idx + 1])
@@ -751,16 +764,16 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
 +	_mp8_crates[seat_idx] = dup
 +
 +
-+# An added seat takes the death animation (window / fan) of the nearest original seat
++# The death animation (window / fan) of the game's seat nearest p, where the game puts that seat
 +func _mp8_nearest_vanilla_anim(p: Vector3) -> String :
 +	var best: int = 0
 +	var bd: float = INF
-+	for i in mini(4, player_spawn_positions.size()):
-+		var d: float = p.distance_to(player_spawn_positions[i].global_position)
++	for i in _mp8_game_seat_pos.size():
++		var d: float = p.distance_to(_mp8_game_seat_pos[i])
 +		if d < bd:
 +			bd = d
 +			best = i
-+	return mp8_death_anim_by_seat[best]
++	return MP8_GAME_DEATH_ANIMS[best]
 +
 +
 +func _mp8_find_trolley() -> Node :
@@ -821,7 +834,7 @@ diff --git a/minigames/smoke_break/scripts/smoke_break.gd b/minigames/smoke_brea
  
  	var counter: int = 0
  	for key in PlayerManager.player_presences.keys():
-@@ -145,8 +946,33 @@ func _on_player_finished(network_id: int):
+@@ -145,8 +959,33 @@ func _on_player_finished(network_id: int):
  	finished_players.append(player_character)
  
  func player_disconnected(_network_id: int):

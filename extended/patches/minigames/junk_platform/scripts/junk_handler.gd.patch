@@ -1,27 +1,29 @@
 diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_platform/scripts/junk_handler.gd
 --- a/minigames/junk_platform/scripts/junk_handler.gd
 +++ b/minigames/junk_platform/scripts/junk_handler.gd
-@@ -11,6 +11,19 @@ const junk_scene = preload("uid://c0tipjbyg5ofd")
+@@ -11,6 +11,21 @@ const junk_scene = preload("uid://c0tipjbyg5ofd")
  @export var max_junk: int = 40
  @export var platform_radius: float = 6.0
  
 +# [MP8] Cubes are recycled only by falling into `junk_catcher`, and `counter` never goes down, so
-+# cubes resting on the platform drain the pool and spawning stops (8 spawn points drain 40 fast).
-+# The server recycles a cube left still and unheld this long, the same way the catcher does.
-+@export var mp8_stuck_recycle_time: float = 30.0
++# cubes resting where no living player can reach them drain the pool and spawning stops (8 spawn
++# points drain 40 fast). The server recycles those the same way the catcher does.
 +# Speed (m/s) below which a cube counts as still; a little above 0 to absorb physics jitter.
 +@export var mp8_stuck_speed_threshold: float = 0.15
 +# [MP8] A cube still off every living player's deck (a deck whose player is out, the empty deck at 7,
-+# a ledge) can't be thrown or crush anyone, but still holds a pooled cube, so it goes back sooner.
++# a ledge) can't be thrown or crush anyone, but still holds a pooled cube, so it goes back after this.
 +@export var mp8_stranded_recycle_time: float = 5.0
 +# A cube's centre within this of a spawn point may rest on that deck: the deck's radius, which is
 +# `platform_radius`, plus half the 1 m cube's diagonal.
 +const MP8_HALF_CUBE_DIAGONAL: float = 0.75
++# [MP8] Cubes out at once per living player at 5-8: the game's 40 over its 4 decks. The backstops above send
++# cubes back to the pool, so without a cap the whole pool comes down on the last few decks of a round.
++const MP8_CUBES_PER_LIVING: int = 10
 +
  @export_category("Nodes")
  @export var junks_node: Node3D
  @export var timer: Timer
-@@ -25,6 +38,31 @@ var junk_instances: Dictionary[int, JunkCubeRigidbody]
+@@ -25,6 +40,31 @@ var junk_instances: Dictionary[int, JunkCubeRigidbody]
  var caught_junk: Array[JunkCubeRigidbody]
  var elapsed: float = 0.0
  
@@ -53,7 +55,7 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
  func _ready() -> void :
  
  	if multiplayer.is_server():
-@@ -33,6 +71,51 @@ func _ready() -> void :
+@@ -33,6 +73,51 @@ func _ready() -> void :
  
  func _physics_process(_delta: float) -> void :
  
@@ -105,7 +107,7 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
  	if not multiplayer.is_server():
  		return
  
-@@ -46,7 +129,35 @@ func _physics_process(_delta: float) -> void :
+@@ -46,7 +131,35 @@ func _physics_process(_delta: float) -> void :
  
  	updata_junk_positions_rpc.rpc(data)
  
@@ -141,7 +143,7 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
  	active = _active
  	if active:
  		timer.start(spawn_interval)
-@@ -72,6 +183,60 @@ func updata_junk_positions_rpc(data: Dictionary[int, Transform3D]):
+@@ -72,6 +185,68 @@ func updata_junk_positions_rpc(data: Dictionary[int, Transform3D]):
  
  
  func _on_timer_timeout():
@@ -163,7 +165,15 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
 +		points = points.slice(s) + points.slice(0, s)
 +		mp8_feed_start += 1
 +
++	var out_now: int = 0
++	for k in junk_instances:
++		if junk_instances[k].active:
++			out_now += 1
++	var cap: int = MP8_CUBES_PER_LIVING * points.size()
++
 +	for p in points:
++		if out_now >= cap:
++			break
 +		var junk_instance: JunkCubeRigidbody
 +		if not caught_junk.is_empty():
 +			junk_instance = caught_junk.pop_front()
@@ -177,7 +187,7 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
 +			counter += 1
 +
 +		if junk_instance:
-+
++			out_now += 1
 +
 +			var random_rot: float = TAU * randf()
 +			var random_vector: Vector3 = Vector3(
@@ -202,7 +212,7 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
  	for p in spawn_points.values():
  		var junk_instance: JunkCubeRigidbody
  		if not caught_junk.is_empty():
-@@ -111,3 +276,88 @@ func _on_catcher_body_entered(body):
+@@ -111,3 +286,89 @@ func _on_catcher_body_entered(body):
  	if body is JunkCubeRigidbody:
  		body.reset_rpc.rpc()
  		caught_junk.append(body)
@@ -238,11 +248,13 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
 +			mp8_idle_time[k] = 0.0
 +			continue
 +
-+		var idle: float = mp8_idle_time.get(k, 0.0) + delta
-+		var on_deck: bool = _mp8_on_living_deck(junk.global_position)
-+		var limit: float = mp8_stuck_recycle_time if on_deck else mp8_stranded_recycle_time
++		# A cube on a living deck stays: it is in play, and taking it back would only drop it again.
++		if _mp8_on_living_deck(junk.global_position):
++			mp8_idle_time[k] = 0.0
++			continue
 +
-+		if idle < limit:
++		var idle: float = mp8_idle_time.get(k, 0.0) + delta
++		if idle < mp8_stranded_recycle_time:
 +			mp8_idle_time[k] = idle
 +			continue
 +
@@ -252,9 +264,8 @@ diff --git a/minigames/junk_platform/scripts/junk_handler.gd b/minigames/junk_pl
 +		caught_junk.append(junk)
 +
 +		mp8_stuck_recycled += 1
-+		print("[MP8] Debris Platforms: #%d still for over %.0f s %s, recycled (%d this round, %d in pool)" % [
-+			k, limit, "on a living deck" if on_deck else "off the living decks",
-+			mp8_stuck_recycled, caught_junk.size()])
++		print("[MP8] Debris Platforms: #%d still for over %.0f s off the living decks, recycled (%d this round, %d in pool)" % [
++			k, mp8_stranded_recycle_time, mp8_stuck_recycled, caught_junk.size()])
 +
 +
 +# [MP8] The game never switches the handler off: a round ends when the minigame leaves the tree.

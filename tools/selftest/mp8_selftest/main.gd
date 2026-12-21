@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.3.3"
+const TAG := "mp-extended-1.3.4"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -516,6 +516,8 @@ func _shared_rows(nm: Node) -> void:
 	_mixed_rows(nm)
 	_mixed_slice_rows(nm)
 	await _duck_countdown_rows(nm)
+	_duck_wipe_rows(nm)
+	_lobby_rejoin_rows(nm)
 	_smoke_seat_rows()
 	_duck_behind_rows()
 	_mixed_debris_rows(nm)
@@ -648,11 +650,11 @@ const DUCK_REVEAL := "res://minigames/duck_hunt/states/role_reveal_state.gd"
 
 const OVERLAY_SCENE := "res://modules/minigame/components/overlay/minigame_overlay.tscn"
 
-# Seat indexes along Smoke Break's bench, end to end; the two ends are the crate seats.
+# Seat indexes of 8's layout along Smoke Break's bench, end to end; the two ends are the crate seats.
 const SMOKE_BENCH_ORDER := [4, 2, 6, 1, 0, 5, 7, 3]
 
-# Smoke Break's built-in layouts at 5-8: one per count, evenly spaced along the bench, crates at the
-# two ends only. The game's own seats are 1.80 m apart at their closest; 1.3 m keeps sitting feet apart.
+# Smoke Break's built-in layouts at 5-8: 8's seats at every count, 5-7 leaving some empty, so every seat
+# rests where it does at 8 (on the bench, the corner seat or a crate; cl_playtest casts the ray in game).
 func _smoke_seat_rows() -> void:
 	say("step: Smoke Break's seat tables")
 	var consts: Dictionary = (load(SMOKE) as GDScript).get_script_constant_map()
@@ -661,20 +663,35 @@ func _smoke_seat_rows() -> void:
 	ok("Smoke Break: a seat table per count, 5 to 8", tables is Dictionary and [5, 6, 7, 8].all(func(n): return tables.has(n)), typeof(tables))
 	if not tables is Dictionary:
 		return
+	ok("Smoke Break: crates always under indexes 3 and 4", crates == [3, 4], crates)
+	var eight: Array = tables.get(8, [])
+	ok("Smoke Break: the corner seat's hips where the game's seat 0 puts them (8's seat 1 at 2.97, 2.44 turned 20)",
+		eight.size() == 8 and (eight[0][0] as Vector2).is_equal_approx(Vector2(2.97, 2.44)) and is_equal_approx(float(eight[0][1]), 20.0), eight.slice(0, 1))
 	for n in [5, 6, 7, 8]:
 		var rows: Array = tables.get(n, [])
 		ok("Smoke Break at %d: %d seats" % [n, n], rows.size() == n, rows.size())
-		if rows.size() != n:
+		if rows.size() != n or eight.size() != 8:
 			continue
-		var with_crate := range(n).filter(func(i): return rows[i][2] and rows[i][3] != null)
-		ok("Smoke Break at %d: crates under the crate seats %s only" % [n, crates], with_crate.size() == crates.size() and crates.all(func(i): return i in with_crate), with_crate)
-		var order: Array = SMOKE_BENCH_ORDER.filter(func(i): return i < n)
+		# Each seat as 8's seat at the same place and turn; its crate is the count's own.
+		var idx: Array = []
+		for r in rows:
+			var hit: Array = range(8).filter(func(k): return (eight[k][0] as Vector2).is_equal_approx(r[0]) and is_equal_approx(float(eight[k][1]), float(r[1])))
+			idx.append(hit[0] if hit.size() == 1 else -1)
+		var ok_idx: bool = idx.all(func(k): return k >= 0 and idx.count(k) == 1)
+		ok("Smoke Break at %d: every seat one of 8's, none twice" % n, ok_idx, idx)
+		ok("Smoke Break at %d: the corner seat first, as at 8" % n, idx.size() > 0 and idx[0] == 0, idx)
+		var with_crate: Array = range(n).filter(func(i): return rows[i][2] and rows[i][3] != null)
+		var want_crates: Array = [3, 4, 5] if n == 8 else [3, 4]
+		ok("Smoke Break at %d: crates under indexes %s only" % [n, want_crates], with_crate == want_crates, with_crate)
+		if not ok_idx:
+			continue
+		var order: Array = range(n)
+		order.sort_custom(func(a, b): return SMOKE_BENCH_ORDER.find(idx[a]) < SMOKE_BENCH_ORDER.find(idx[b]))
 		ok("Smoke Break at %d: the crate seats at the bench's two ends" % n, [order[0], order[-1]].all(func(i): return i in crates), order)
 		var gaps := []
 		for k in order.size() - 1:
 			gaps.append(snappedf((rows[order[k]][0] as Vector2).distance_to(rows[order[k + 1]][0]), 0.01))
-		ok("Smoke Break at %d: seats evenly spaced (widest gap within 6%% of the closest)" % n, gaps.max() <= gaps.min() * 1.06, gaps)
-		ok("Smoke Break at %d: no two neighbours closer than 1.3 m" % n, gaps.min() >= 1.3, gaps.min())
+		ok("Smoke Break at %d: no two neighbours closer than 1.2 m" % n, gaps.min() >= 1.2, gaps)
 
 # The wall behind the duck row (4.8 m back, measured in the arena) and the duck's standing capsule (0.7 m radius).
 const DUCK_ROW_WALL := 4.8
@@ -858,6 +875,101 @@ func _mixed_slice_rows(nm: Node) -> void:
 	hunter.free()
 	nm.call("mp8_unlatch_room")
 
+# Duck Hunt's wipe bonus, on a stand-in round of 3 ducks and 2 hunters whose last duck is shot: in an Extended
+# room every hunter gets MP8_DUCK_WIPE_BONUS (before the scale); with a duck escaped, none; a mixed room pays
+# the game's +1 to its one hunter.
+func _duck_wipe_rows(nm: Node) -> void:
+	say("step: Duck Hunt's wipe bonus")
+	var bonus = (load(DUCK_HUNT) as GDScript).get_script_constant_map().get("MP8_DUCK_WIPE_BONUS")
+	ok("Duck Hunt: the wipe bonus is 2 for each hunter", bonus == 2, bonus)
+	var s := _guard_script("duck_hunt")
+	if s == null:
+		return
+	# [label, Extended room, escaped, shot before the last, the last, each hunter's points]
+	for c in [["Extended, every duck shot", true, [], [21, 22], 23, [2, 2]],
+			["Extended, one escaped", true, [23], [21], 22, [0, 0]],
+			["mixed, every duck shot", false, [], [21, 22], 23, [1, 0]]]:
+		_stage(nm, c[1])
+		var mg: Node = s.new()
+		add_child(mg)
+		var hs: Array[DuckHuntHunterPlayer] = []
+		var pps := []
+		for id in [11, 12]:
+			var h: DuckHuntHunterPlayer = load(HUNTER_SCRIPT).new()
+			var pp := PlayerPresence.new()
+			pp.network_id = id
+			h.player_presence = pp
+			hs.append(h)
+			pps.append(pp)
+		mg.set("hunter_players", hs)
+		mg.set("hunter_player", hs[0])
+		mg.set("player_scores", _ints({11: 0, 12: 0, 21: 0, 22: 0, 23: 0}))
+		mg.set("player_count", 4)
+		mg.set("_mp8_round_duck_count", 3)
+		var fin: Array[int] = []
+		fin.assign(c[2])
+		mg.set("players_finished", fin)
+		var shot: Array[int] = []
+		shot.assign(c[3])
+		mg.set("players_shot", shot)
+		mg.call("_on_player_died", c[4])
+		var sc: Dictionary = mg.get("player_scores")
+		ok("Duck Hunt wipe bonus, %s: hunters %s" % [c[0], c[5]], [sc[11], sc[12]] == c[5], [sc[11], sc[12]])
+		mg.free()
+		for h in hs:
+			h.free()
+		for pp in pps:
+			pp.free()
+	nm.call("mp8_unlatch_room")
+
+# The lobby's join guard: a join from a player already seated, under the same connection or another one of the
+# same player as the backend's reconnect check reads it, finds that seat; anyone else finds none.
+const LOBBY_SCENE := "res://scenes/lobby/scripts/lobby_scene.gd"
+func _lobby_rejoin_rows(nm: Node) -> void:
+	say("step: the lobby's join guard")
+	if not _declares(LOBBY_SCENE, "_mp8_seat_of_same_player"):
+		ok("lobby join guard: _mp8_seat_of_same_player is declared", false)
+		return
+	var active = nm.get("active_backend")
+	if active == null:
+		ok("lobby join guard: a backend exists", false)
+		return
+	var s := _copy_script("lobby join guard stand-in", LOBBY_SCENE, [])
+	if s == null:
+		return
+	var lb: Node = s.new()
+	var seats: Dictionary[int, int] = {0: 1, 1: 50, 2: -1, 3: -1}
+	lb.set("player_order_by_seat", seats)
+	var prop: String = active.reconnect_check_property
+	var same = 76561190000000777 if prop == "id" else "Player3"
+	var players: Dictionary = active.connected_players.duplicate()
+	active.connected_players[50] = {"id": 50, "name": "Player3", prop: same}
+	active.connected_players[51] = {"id": 51, "name": "Player3", prop: same}
+	active.connected_players[52] = {"id": 52, "name": "Player4"}
+	var got := [lb.call("_mp8_seat_of_same_player", 50), lb.call("_mp8_seat_of_same_player", 51), lb.call("_mp8_seat_of_same_player", 52)]
+	ok("lobby join guard: the same connection finds its seat, a new one of the same player (by %s) finds it too, another player none" % prop,
+		got == [1, 1, -1], got)
+	# The join itself, in the tree so its broadcast can run: a second join, a rejoin under a new id, then someone new.
+	var js := _copy_script("lobby join stand-in", LOBBY_SCENE, [], [
+		"var mp8_test_sent := 0",
+		"func player_list_updated_rpc(_player_order: Dictionary):\n\tmp8_test_sent += 1"])
+	if js != null:
+		var jl: Node = js.new()
+		var jseats: Dictionary[int, int] = {0: 1, 1: 50, 2: -1, 3: -1}
+		jl.set("player_order_by_seat", jseats)
+		add_child(jl)
+		var maps := []
+		for id in [50, 51, 52]:
+			jl.call("player_joined_lobby_rpc", id)
+			maps.append((jl.get("player_order_by_seat") as Dictionary).values().filter(func(v): return v >= 0))
+		ok("lobby join guard: a second join keeps one seat, a rejoin takes it over, a new player takes the next free seat",
+			maps == [[1, 50], [1, 51], [1, 51, 52]], maps)
+		ok("lobby join guard: each join sends the seat map", int(jl.get("mp8_test_sent")) == 3, jl.get("mp8_test_sent"))
+		jl.free()
+	active.connected_players.clear()
+	active.connected_players.merge(players)
+	lb.free()
+
 const JP := "res://minigames/junk_platform/scripts/junk_platform.gd"
 const JP_COMPACTOR := "res://minigames/junk_platform/scripts/junk_platform_compactor.gd"
 const JP_CUBE := "res://minigames/junk_platform/components/junk_cube_rigidbody/junk_platform_cube_rigidbody.gd"
@@ -887,8 +999,25 @@ func _debris_living_deck_row() -> void:
 	(h.get("spawn_points") as Dictionary).erase(2)
 	got.append(h.call("_mp8_on_living_deck", Vector3(30, 0.5, 0)))
 	ok("Debris living deck: on at the radius plus half a cube, off past it, between decks and on an out player's deck",
-		got == [true, true, false, false, false] and float(h.get("mp8_stranded_recycle_time")) < float(h.get("mp8_stuck_recycle_time")),
-		[r, got, h.get("mp8_stranded_recycle_time"), h.get("mp8_stuck_recycle_time")])
+		got == [true, true, false, false, false], [r, got])
+	var per_living = (load(JP_HANDLER) as GDScript).get_script_constant_map().get("MP8_CUBES_PER_LIVING")
+	ok("Debris: cubes out capped at 10 per living player", per_living == 10, per_living)
+	# A still cube on a living deck stays in play however long it rests; the cap keeps the pool off the last decks.
+	var cs := _runtime_script("Debris cube stand-in", "extends \"%s\"\nfunc _ready() -> void:\n\tpass\nfunc _physics_process(_d: float) -> void:\n\tpass\n" % JP_CUBE)
+	if cs != null:
+		var cube: RigidBody3D = cs.new()
+		cube.freeze = true
+		h.add_child(cube)
+		cube.global_position = Vector3(1, 0.5, 0)
+		cube.set("active", true)
+		var ji: Dictionary[int, JunkCubeRigidbody] = {7: cube}
+		h.set("junk_instances", ji)
+		h.set("active", true)
+		for i in 3:
+			h.call("_mp8_recycle_stuck_junk", 20.0)
+		ok("Debris: a still cube on a living deck stays past 60 s", (h.get("caught_junk") as Array).is_empty() and cube.get("active") == true,
+			[(h.get("caught_junk") as Array).size(), cube.get("active")])
+		h.set("active", false)
 	# Online, a cube is resent only once it has moved: 1 cm or 1 degree from its last send.
 	if h.has_method("_mp8_junk_unmoved"):
 		var a := Transform3D(Basis(), Vector3(3, 1, 2))
@@ -2193,11 +2322,11 @@ func _game_rows(nm: Node) -> void:
 			var twice: int = want if extended else want * 2
 			ok("finalized twice in a round, %s, %s: %s" % [c[0], room, "added once" if extended else "added twice, as the game does"],
 				g.get("round_score_by_network_id")[7] == twice, g.get("round_score_by_network_id"))
-	# Duck Hunt's scale by the count latched at the load (this headless room has fewer players), the float error
-	# snapped before truncating: 2 points at 6 are 119, as 170 * 0.7 is 118.99999... in floats.
+	# Duck Hunt's scale by the count latched at the load (this headless room has fewer players): 2 points are 102
+	# at 6 and 68 at 5. The float error's snap before truncating has its own row below.
 	Globals.current_minigame_identifier = Globals.MinigameIdentifier.DuckHunt
 	_stage(nm, true)
-	for c in [[6, 119], [5, 68]]:
+	for c in [[6, 102], [5, 68]]:
 		nm.set("_mp8_players_latch", c[0])
 		g.set("round_score_by_network_id", _ints({7: 0}))
 		g.call("_on_minigame_player_scored", 7, 2)
@@ -2214,7 +2343,7 @@ func _game_rows(nm: Node) -> void:
 	if couch_script != null:
 		var lg: Node = couch_script.new()
 		lg.set("score_multiplier", 85)
-		for c in [[6, 119], [5, 68]]:
+		for c in [[6, 102], [5, 68]]:
 			nm.set("_mp8_players_latch", c[0])
 			lg.set("round_score_by_network_id", _ints({7: 0}))
 			lg.call("_on_minigame_player_scored", 7, 2)
@@ -2277,7 +2406,7 @@ func _game_rows(nm: Node) -> void:
 func _score_scale_rows() -> void:
 	var want := {Globals.MinigameIdentifier.DuckHunt: 0.5, Globals.MinigameIdentifier.ExplodingCollarRace: 0.9,
 		Globals.MinigameIdentifier.SmokeBreak: 0.45, Globals.MinigameIdentifier.GreenPea: 0.75}
-	var want_by_count := {Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.7}}
+	var want_by_count := {Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.6}}
 	var online: Dictionary = (load(GAME) as GDScript).get_script_constant_map()
 	var couch: Dictionary = (load("res://scenes/local_game/script/local_game.gd") as GDScript).get_script_constant_map()
 	for key in ["MP8_MINIGAME_SCORE_SCALE", "MP8_MINIGAME_SCORE_SCALE_BY_COUNT"]:

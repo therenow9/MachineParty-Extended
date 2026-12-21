@@ -326,7 +326,7 @@ diff --git a/scripts/scenes/game/game.gd b/scripts/scenes/game/game.gd
 +# Overrides by player count, where Duck Hunt's sub-rounds change its weight: one hunter and 5
 +# sub-rounds at 5, two hunters and 3 sub-rounds at 6.
 +const MP8_MINIGAME_SCORE_SCALE_BY_COUNT: Dictionary = {
-+	Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.7},
++	Globals.MinigameIdentifier.DuckHunt: {5: 0.4, 6: 0.6},
 +}
 +
 +

@@ -590,7 +590,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	if GameManager.local_game:
  		if local_duck_players.has(_network_id):
  			local_duck_players.erase(_network_id)
-@@ -510,6 +990,35 @@ func _on_player_finished(_network_id: int):
+@@ -510,6 +990,38 @@ func _on_player_finished(_network_id: int):
  
  func _on_player_died(_network_id: int):
  
@@ -616,7 +616,10 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
 +	if player_scores.has(_network_id):
 +		player_scores[_network_id] += MP8_DUCK_RANK_STEP * i
 +
-+	# No bonus for shooting every duck: a wipe already earns hunters 2D, above any duck's 2(D-1).
++	# [MP8] Every duck of the sub-round shot: each hunter gets the game's bonus for it, +1 there, at the
++	# rank step. A duck that leaves is still counted in the round's ducks, as the game counts its players.
++	if players_finished.is_empty() and players_shot.size() == _mp8_round_duck_count:
++		_mp8_award_hunters(MP8_DUCK_WIPE_BONUS)
 +
 +	check_game_end()
 +
@@ -626,17 +629,19 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  	if GameManager.local_game:
  		if local_duck_players.has(_network_id):
  			local_duck_players.erase(_network_id)
-@@ -526,6 +1035,42 @@ func _on_player_died(_network_id: int):
+@@ -526,6 +1038,44 @@ func _on_player_died(_network_id: int):
  
  	check_game_end()
  
 +
 +# [MP8] Placing-based scoring from the minigame's own order arrays (players_shot, players_finished):
-+#   i-th duck shot -> 2i; j-th duck to escape -> 2(D-1-j); hunters, shared -> 1 per health point taken.
++#   i-th duck shot -> 2i; j-th duck to escape -> 2(D-1-j); hunters, shared -> 1 per health point taken,
++#   and 2 each when every duck is shot.
 +# The ducks get each of 0, 2, ..., 2(D-1) once. The step is 2 so a wounded escape (1 damage) is
 +# worth half a duck; a headshot kill and two body shots both score 2.
 +const MP8_DUCK_RANK_STEP: int = 2
 +const MP8_DUCK_MAX_HEALTH: int = 2
++const MP8_DUCK_WIPE_BONUS: int = 2
 +
 +# Ducks at the start of this round, for the escape points; see spawn_players()
 +var _mp8_round_duck_count: int = 0
@@ -669,7 +674,7 @@ diff --git a/minigames/duck_hunt/scripts/duck_hunt.gd b/minigames/duck_hunt/scri
  func _on_countdown_expired():
  	super._on_countdown_expired()
  
-@@ -534,3 +1079,85 @@ func _on_countdown_expired():
+@@ -534,3 +1084,85 @@ func _on_countdown_expired():
  func _on_unpaused():
  
  	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

@@ -40,6 +40,10 @@ extends Node
 # the root viewport's picture is saved there every LOOK_STILL_FRAMES frames at its real size instead.
 # ";difficulty=easy|normal|hard" plays the bots at that level for the launch without saving it (the saved config
 # keeps its own); Offline Bots reads the level each frame.
+# ";dhold=<s>" holds Debris Platforms' players alive in each load (_debris_hold) and takes one out every <s> seconds
+# down to 2, for the cube-rate measurements (the first load only); unattended rounds otherwise end before the pool runs dry.
+# ";sbidle=1" keeps Smoke Break's bots from smoking (Offline Bots' own stall role, its floor above a full
+# cigarette), so the trolley shoots them all and every seat's death plays; their camera and stat guards still run.
 # ";throwtest=1" measures Debris Platforms' throw (_measure_debris_throw) once play starts, headless.
 # Every pad connect and disconnect during a launch is logged, with the seat's status where Overtime gives one.
 # minigame=CutsceneTest (the wheat field, which only a normal session plays) runs a normal local session instead,
@@ -309,7 +313,7 @@ func _wanted(names: PackedStringArray) -> Array:
 static func parse_launch(text: String) -> Dictionary:
 	if text.strip_edges().is_empty():
 		return {}
-	var out := {"ok": true, "error": "", "minigame": "", "mode": "split", "bots": MAX_BOTS, "headless_join": -1, "auto": 0, "drop": 0, "stall": AUTO_STALL_SEC, "grace": AUTO_GRACE_SEC, "catches": false, "throwtest": false, "fp": false, "look": "native", "difficulty": -1, "tmstage": "", "tmcam": "", "tmclear": false, "tmdead": "all", "tmopt": "game", "ftie": false, "ownlobby": false}
+	var out := {"ok": true, "error": "", "minigame": "", "mode": "split", "bots": MAX_BOTS, "headless_join": -1, "auto": 0, "drop": 0, "stall": AUTO_STALL_SEC, "grace": AUTO_GRACE_SEC, "catches": false, "throwtest": false, "fp": false, "look": "native", "difficulty": -1, "tmstage": "", "tmcam": "", "tmclear": false, "tmdead": "all", "tmopt": "game", "ftie": false, "ownlobby": false, "dhold": 0, "sbidle": false}
 	for part in text.split(";", false):
 		var kv: PackedStringArray = part.split("=", true, 1)
 		var key: String = kv[0].strip_edges()
@@ -342,6 +346,10 @@ static func parse_launch(text: String) -> Dictionary:
 			out["ftie"] = true
 		elif key == "ownlobby" and val == "1":
 			out["ownlobby"] = true
+		elif key == "dhold" and val.is_valid_int() and int(val) >= 5:
+			out["dhold"] = int(val)
+		elif key == "sbidle" and val == "1":
+			out["sbidle"] = true
 		elif key == "tmopt" and Array(val.split("/")).all(func(g): return Array(g.split("+")).all(func(o): return o == "game" or o == "fade" or o == "keep2" or o == "across" or o in ["peashide", "peascut", "peasmove"] or (o.begins_with("stagger") and o.trim_prefix("stagger").is_valid_float()) or (o.begins_with("space") and (o == "space" or o.trim_prefix("space").is_valid_float())) or (o.begins_with("knee") and (o == "knee" or o.trim_prefix("knee").is_valid_float())))):
 			out["tmopt"] = val
 		elif key == "tmdead" and Array(val.split("/")).all(func(g): return g == "all" or Array(g.split("+")).all(func(x): return x.is_valid_int())):
@@ -497,8 +505,21 @@ func _trace_minigame_end() -> void:
 		_trace("a minigame instance is in the tree")
 		mg.minigame_finished.connect(func(_id): _trace("minigame_finished"))
 		mg.tree_exiting.connect(func(): _trace("the old minigame leaves the tree"))
+		if int(_launch.get("dhold", 0)) > 0 and mg.get("junk_handler") != null and not _debris_held:
+			_debris_held = true
+			_unawaited("Debris Platforms hold", _debris_hold.bind(mg, PlayerManager.player_presences.size()))
 		if _launch.get("catches", false) and not _catches_running and mg.get("coach_handler") != null:
 			_unawaited("Table Manners forced catches", _check_table_catches.bind(mg, PlayerManager.player_presences.size()))
+	# Every frame: Offline Bots clears a bot's state on each new player instance.
+	if _launch.get("sbidle", false) and is_instance_valid(mg) and mg.get_script() != null and mg.get_script().get_global_name() == &"SmokeBreakMinigame":
+		var ob = get_tree().root.get_node_or_null("OfflineBotsBrain")
+		var states = ob.get("_bot_state") if ob != null else null
+		if states is Dictionary:
+			for st in states.values():
+				if st is Dictionary and st.get("smoke_role", "") != "fail":
+					st["smoke_role"] = "fail"
+					st["smoke_floor"] = 2.0
+					st["smoke_pause"] = 0.2
 
 func _trace(what: String) -> void:
 	_log_line("trace: %s, frame %d, physics frame %d" % [what, Engine.get_process_frames(), Engine.get_physics_frames()])
@@ -1936,9 +1957,11 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 				await _check_smoke_seats(mg, n)
 				await _check_smoke_toss(mg, n)
 
-# Above 4 players: every seat evenly spaced along the bench (gaps from the seats' own positions, not the
-# table) and every player in its seat, and every name tag at 80% of the label scene's size. At 4: full size.
+# Above 4 players: 8's seats at every count (gaps along the bench from the seats' own positions), every
+# player in its seat and sitting on something, and every name tag at 80% of the label scene's size. At 4: full size.
 const SMOKE_BENCH_ORDER := [4, 2, 6, 1, 0, 5, 7, 3]
+const SMOKE_SKELETON := "Visuals/main character2/Armature/Skeleton3D"
+const SMOKE_HOVER := 0.1
 const NAME_LABEL_SCENE := "res://minigames/shared/components/player_name_label/player_name_label.tscn"
 func _check_smoke_seats(mg, n: int) -> void:
 	if not await _wait(func(): return mg.active_players.size() == n, 60.0):
@@ -1954,11 +1977,17 @@ func _check_smoke_seats(mg, n: int) -> void:
 	if n <= 4:
 		return
 	var at: Array = mg.player_spawn_positions.map(func(m): return Vector2(m.global_position.x, m.global_position.z))
-	var order: Array = SMOKE_BENCH_ORDER.filter(func(i): return i < n)
+	# Each seat's place in 8's layout, by position; its order along the bench follows from that.
+	var eight: Array = mg.MP8_SEATS_BAKED[8].map(func(r): return r[0])
+	var in_eight: Array = at.map(func(a): return eight.find(eight.reduce(func(b, e): return e if (e as Vector2).distance_to(a) < (b as Vector2).distance_to(a) else b, eight[0])))
+	var far: Array = range(n).filter(func(i): return (at[i] as Vector2).distance_to(eight[in_eight[i]]) > 0.02)
+	ok("Smoke Break at %d: every seat one of 8's, none twice" % n, far.is_empty() and in_eight.duplicate().filter(func(e): return in_eight.count(e) > 1).is_empty(), in_eight)
+	var order: Array = range(n)
+	order.sort_custom(func(a, b): return SMOKE_BENCH_ORDER.find(in_eight[a]) < SMOKE_BENCH_ORDER.find(in_eight[b]))
 	var gaps := []
 	for k in order.size() - 1:
 		gaps.append(snappedf((at[order[k]] as Vector2).distance_to(at[order[k + 1]]), 0.01))
-	ok("Smoke Break at %d: seats evenly spaced, none closer than 1.3 m" % n, gaps.max() <= gaps.min() * 1.06 and gaps.min() >= 1.3, gaps)
+	ok("Smoke Break at %d: neighbours along the bench at least 1.2 m apart" % n, gaps.min() >= 1.2, gaps)
 	var off := []
 	for i in n:
 		var p = mg.active_players[i]
@@ -1968,7 +1997,75 @@ func _check_smoke_seats(mg, n: int) -> void:
 	ok("Smoke Break at %d: every player in its seat" % n, off.is_empty(), off)
 	var crates: Array = mg._mp8_crates.keys()
 	crates.sort()
-	ok("Smoke Break at %d: crates under seats 4 and 5 (indexes 3, 4), the bench's two ends" % n, crates == [3, 4], crates)
+	var want_crates: Array = [3, 4, 5] if n == 8 else [3, 4]
+	ok("Smoke Break at %d: crates under indexes %s only" % [n, want_crates], crates == want_crates, crates)
+	ok("Smoke Break at %d: the crate seats 3 and 4 at the bench's two ends" % n, [order[0], order[-1]].all(func(i): return i in [3, 4]), order)
+	# Sat down: a ray straight down from each player's hips meets the bench, the corner seat or a crate.
+	await _wait(func(): return false, 3.0)
+	var air := []
+	for p in mg.active_players:
+		var drop: float = _smoke_drop_under(mg, _smoke_hips(p))
+		if drop > SMOKE_HOVER:
+			air.append([p.active_player_seat_index, snappedf(drop, 0.01)])
+	ok("Smoke Break at %d: every seated player rests on something (scenery within %.1f m under the hips)" % [n, SMOKE_HOVER], air.is_empty(), air)
+	# Centred on the crate: its box's middle under the hips of the player in its seat.
+	var off_crate := []
+	for p in mg.active_players:
+		var cr = mg._mp8_crates.get(p.active_player_seat_index)
+		if cr == null or not is_instance_valid(cr):
+			continue
+		var c: Vector3 = _smoke_box(cr).get_center()
+		var hips: Vector3 = _smoke_hips(p)
+		var d: float = Vector2(c.x - hips.x, c.z - hips.z).length()
+		if d > 0.1:
+			off_crate.append([p.active_player_seat_index, snappedf(d, 0.01)])
+	ok("Smoke Break at %d: every crate's middle within 0.1 m of its player's hips" % n, off_crate.is_empty(), off_crate)
+
+func _smoke_box(n: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var x: Node = stack.pop_back()
+		if x is MeshInstance3D and (x as MeshInstance3D).mesh != null:
+			var b: AABB = (x as MeshInstance3D).global_transform * (x as MeshInstance3D).get_aabb()
+			out = b if first else out.merge(b)
+			first = false
+		stack.append_array(x.get_children())
+	return out
+
+func _smoke_hips(p: Node) -> Vector3:
+	var sk: Skeleton3D = p.get_node_or_null(SMOKE_SKELETON)
+	if sk != null:
+		for b in sk.get_bone_count():
+			var bn := sk.get_bone_name(b).to_lower()
+			if bn.contains("hips") or bn.contains("pelvis"):
+				return sk.global_transform * sk.get_bone_global_pose(b).origin
+	return p.global_position + Vector3.UP * 0.6
+
+# The drop from a point to the first visible scenery triangle straight below it, players skipped (the bench may
+# have no collider, so its own triangles); INF over nothing.
+func _smoke_drop_under(mg: Node, hips: Vector3) -> float:
+	var best := INF
+	var stack: Array = [mg]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		if nd.get("active_player_seat_index") != null:
+			continue
+		stack.append_array(nd.get_children())
+		if not (nd is MeshInstance3D) or (nd as MeshInstance3D).mesh == null or not (nd as MeshInstance3D).is_visible_in_tree():
+			continue
+		var mi: MeshInstance3D = nd
+		var box: AABB = mi.global_transform * mi.get_aabb()
+		if hips.x < box.position.x or hips.x > box.end.x or hips.z < box.position.z or hips.z > box.end.z or box.position.y > hips.y:
+			continue
+		var f: PackedVector3Array = mi.mesh.get_faces()
+		var xf: Transform3D = mi.global_transform
+		for k in range(0, f.size(), 3):
+			var hit = Geometry3D.ray_intersects_triangle(hips + Vector3.UP * 0.05, Vector3.DOWN, xf * f[k], xf * f[k + 1], xf * f[k + 2])
+			if hit != null:
+				best = minf(best, hips.y - (hit as Vector3).y)
+	return best
 
 # Every duck starts on one of the game's 3 spawns (x -5, 0, 5 on the row at z 104) or straight behind
 # one, away from the hunter, at 1.6 or 3.2 m, with no two in the same spot; the first extra behind the middle.
@@ -2001,28 +2098,75 @@ func _check_duck_spawns(mg, n: int) -> void:
 		ok("Duck Hunt at %d: the game's 3 spawns all used, the first extra behind the middle one" % n,
 			[-5.0, 0.0, 5.0].all(func(x): return spots.has([x, 0.0])) and spots.has([0.0, 3.2]), spots)
 
-# Every seat's finished cigarette plays a toss look; seats 5-8 the look of the original seat
-# nearest them, worked out here from the seats' positions, not from the code's own pick.
+# Where the game seats its 4 players in Smoke Break, [x, z], and where it puts each seat's blood decal set
+# (the set's own node; its decals are children); at 4 the check confirms both.
+const SMOKE_GAME4 := [[2.88, 2.20], [1.55, 3.42], [-0.63, 3.55], [2.87, 0.19]]
+const SMOKE_GAME_BLOOD := [Vector3(-0.26, 1.98, 0.72), Vector3(-0.26, 1.98, 0.72), Vector3(-0.26, 1.98, 0.72), Vector3(-0.26, 1.98, 0.72)]
+
+# Every seat's finish plays a toss look and its death a death animation: at 4 the game's by seat index, at 5-8
+# those of the game's seat nearest it (worked out here from SMOKE_GAME4, not from the code's own pick). Its
+# blood decal set keeps that game seat's offset from its seat, and the fan's blood goes with game seats 1 and 2.
 func _check_smoke_toss(mg, n: int) -> void:
 	if not await _wait(func(): return mg.active_players.size() == n, 60.0):
 		ok("Smoke Break: the players are seated, to finish their cigarettes", false, mg.active_players.size())
 		return
 	const LOOKS := ["finish_look_left", "finish_look_right", "finish_look_right", "finish_look_left"]
+	const DEATHS := ["death_window", "death_fan", "death_fan", "death_window"]
+	var near := []
+	for i in n:
+		var sp: Vector3 = mg.player_spawn_positions[i].global_position
+		var best := 0
+		for k in 4:
+			if Vector2(sp.x - SMOKE_GAME4[k][0], sp.z - SMOKE_GAME4[k][1]).length() < Vector2(sp.x - SMOKE_GAME4[best][0], sp.z - SMOKE_GAME4[best][1]).length():
+				best = k
+		near.append(i if n <= 4 else best)
+	if n == 4:
+		var moved := []
+		for k in 4:
+			var sp: Vector3 = mg.player_spawn_positions[k].global_position
+			if Vector2(sp.x - SMOKE_GAME4[k][0], sp.z - SMOKE_GAME4[k][1]).length() > 0.02:
+				moved.append([k, sp])
+		ok("Smoke Break at 4: the game's seats where the game puts them", moved.is_empty(), moved)
 	var got := []
 	var wrong := []
 	for i in n:
 		var p = mg.active_players[i]
-		var nearest := 0
-		for k in mini(4, mg.player_spawn_positions.size()):
-			if p.global_position.distance_to(mg.player_spawn_positions[k].global_position) < p.global_position.distance_to(mg.player_spawn_positions[nearest].global_position):
-				nearest = k
-		var want: String = LOOKS[i] if i < 4 else LOOKS[nearest]
-		p.anim_handler.cigarette_finished(i)
-		var playing: String = p.anim_handler.anim_player.current_animation
-		got.append("%d:%s" % [i + 1, playing])
-		if playing != want:
-			wrong.append("%d wants %s" % [i + 1, want])
-	ok("Smoke Break: every seat's finish plays its toss look (%d seats)" % n, wrong.is_empty(), [got, wrong])
+		var si: int = p.active_player_seat_index
+		p.anim_handler.cigarette_finished(si)
+		var look: String = p.anim_handler.anim_player.current_animation
+		p.anim_handler.get_eliminated()
+		var death: String = p.anim_handler.anim_player.current_animation
+		got.append("%d:%s/%s" % [si + 1, look, death])
+		if look != LOOKS[near[si]] or death != DEATHS[near[si]]:
+			wrong.append("%d wants %s/%s" % [si + 1, LOOKS[near[si]], DEATHS[near[si]]])
+	ok("Smoke Break at %d: every seat's finish and death are those of %s" % [n, "its game seat" if n <= 4 else "the game's seat nearest it"],
+		wrong.is_empty(), [got, wrong])
+	var trolley = mg._mp8_find_trolley()
+	if trolley == null or trolley.get("blood_decals_by_seat_index_array") == null:
+		ok("Smoke Break at %d: the trolley and its blood decal sets are found" % n, false)
+		return
+	var sets: Array = trolley.get("blood_decals_by_seat_index_array")
+	var fan := []
+	for i in n:
+		if near[i] in [1, 2]:
+			fan.append(i)
+	var fans = trolley.get("_mp8_fan_seats")
+	ok("Smoke Break at %d: the fan's blood goes with the seats nearest the game's seats 2 and 3" % n,
+		n <= 4 or (fans != null and Array(fans) == fan), [fans, fan])
+	var bad := []
+	for i in n:
+		var st = sets[i] if i < sets.size() else null
+		if st == null or not is_instance_valid(st):
+			bad.append([i, "no set"])
+			continue
+		var sp: Vector3 = mg.player_spawn_positions[i].global_position
+		var k: int = near[i]
+		var want: Vector3 = SMOKE_GAME_BLOOD[k] + Vector3(sp.x - SMOKE_GAME4[k][0], 0.0, sp.z - SMOKE_GAME4[k][1])
+		var at: Vector3 = (st as Node3D).global_position
+		if at.distance_to(want) > 0.03:
+			bad.append([i, at, want])
+	ok("Smoke Break at %d: every seat's blood decal set is %s, moved by the seat's offset from it" % [n, "the game's own" if n <= 4 else "the nearest game seat's"],
+		bad.is_empty(), bad)
 
 # The bench layout at 5-8, as picked from in-game renders: [x, z, yaw] in seat order, the 6 layout for
 # 5-6 players and the 8 layout for 7-8, the unused far-right corner keeping one empty desk. The room loses three
@@ -3444,6 +3588,125 @@ func _watch_spider_targets(mg, n: int) -> void:
 	elif fixed:
 		ok("Spine Breaker at %d: the spider leaves its target for a takeable player 3 m nearer within one sample" % n,
 			st["chase"] > 0.0 and st["longest"] <= STEP, [st["chase"], st["longest"]])
+
+# A staging, no row. Debris Platforms' bots die within about 20 s, so a round never shows the pool running dry
+# or a late round. Here every player is held: its fall check is off and it is put back over its deck if it
+# drops below it, and no deck collapses (each logs when it would have: over 5 cubes for 0.5 s). From DH_FIRST s
+# into play one player at a time is taken out through the game's own path, every `dhold` s, alternately its
+# deck collapsing under it (its cubes fall to the catcher) and a fall with the deck left standing (its cubes stay
+# there), down to 2; DH_LAST s later the hold ends. Per player count left, each living deck's drops a minute,
+# its mean and most cubes, and the share of time it would have collapsed.
+var _debris_held := false
+const DH_FIRST := 30.0
+const DH_LAST := 40.0
+const DH_STEP := 0.25
+func _debris_hold(mg, n: int) -> void:
+	if not await _wait(func(): return is_instance_valid(mg) and mg.junk_handler.active and mg.players.size() == n, 120.0):
+		say("NOTE Debris hold: play never started")
+		return
+	var h = mg.junk_handler
+	var every: float = float(_launch["dhold"])
+	var decks: Dictionary = {}
+	for nid in mg.players:
+		decks[nid] = mg.platforms[mg._mp8_nearest_platform(mg.players[nid].global_position)] if mg.has_method("_mp8_nearest_platform") else _nearest_deck(mg, mg.players[nid].global_position)
+	for d in mg.platforms:
+		d.collapse_after = 999
+	for nid in mg.players:
+		mg.players[nid].fall_cast.enabled = false
+	var alive: Array = mg.players.keys()
+	alive.shuffle()
+	var t0: int = Time.get_ticks_msec()
+	var next_out: float = DH_FIRST
+	var end_at: float = INF
+	var kills := 0
+	var was_active := {}
+	for k in h.junk_instances:
+		was_active[k] = h.junk_instances[k].active
+	var phase := {}
+	var over_t := {}
+	var stats := {}
+	var recycled0: int = int(h.get("mp8_stuck_recycled")) if h.get("mp8_stuck_recycled") != null else 0
+	say("NOTE Debris hold at %d: every %.0f s from %.0f s, rules %s" % [n, every, DH_FIRST, "extended" if NetworkManager.mp8_room_extended() else "game"])
+	while is_instance_valid(mg) and mg.is_inside_tree():
+		await get_tree().create_timer(DH_STEP, false).timeout
+		if not is_instance_valid(mg) or not mg.is_inside_tree():
+			break
+		var t: float = (Time.get_ticks_msec() - t0) / 1000.0
+		var k_alive: int = alive.size()
+		var st: Dictionary = stats.get(k_alive, {"t": 0.0, "drops": 0, "deck_s": 0.0, "cubes": 0.0, "most": 0, "over": 0.0, "active": 0.0, "collapses": 0})
+		st["t"] += DH_STEP
+		# New drops: cubes active now that weren't, credited to the nearest living deck
+		for k in h.junk_instances:
+			var c = h.junk_instances[k]
+			var on: bool = is_instance_valid(c) and c.active
+			if on and not was_active.get(k, false):
+				st["drops"] += 1
+			was_active[k] = on
+			if on:
+				st["active"] += DH_STEP
+		for nid in alive:
+			var d = decks[nid]
+			var p = mg.players.get(nid)
+			var c: int = int(d.junk_on_platform)
+			st["deck_s"] += DH_STEP
+			st["cubes"] += c * DH_STEP
+			st["most"] = maxi(st["most"], c)
+			if c > 5:
+				over_t[nid] = over_t.get(nid, 0.0) + DH_STEP
+				st["over"] += DH_STEP
+				if over_t[nid] >= 0.5 and over_t[nid] - DH_STEP < 0.5:
+					st["collapses"] += 1
+			else:
+				over_t[nid] = 0.0
+			if p != null and is_instance_valid(p) and p.global_position.y < d.global_position.y - 2.0:
+				p.global_position = d.global_position + Vector3.UP * 1.5
+				p.velocity = Vector3.ZERO
+		stats[k_alive] = st
+		if t >= next_out and k_alive > 2:
+			var nid = alive.pop_back()
+			var p = mg.players[nid]
+			p.fall_cast.enabled = true
+			if kills % 2 == 0:
+				decks[nid].collapse_rpc.rpc()
+				say("NOTE Debris hold at %d, t=%.1f s: %s out, its deck collapsing (%d cubes on it)" % [n, t, p.name, decks[nid].junk_on_platform])
+			else:
+				p.fall_rpc.rpc()
+				say("NOTE Debris hold at %d, t=%.1f s: %s out, falling, its deck left (%d cubes on it)" % [n, t, p.name, decks[nid].junk_on_platform])
+			kills += 1
+			next_out = t + every
+			if alive.size() == 2:
+				end_at = t + DH_LAST
+		if t >= end_at:
+			break
+	var recycled: int = (int(h.get("mp8_stuck_recycled")) if h.get("mp8_stuck_recycled") != null else 0) - recycled0
+	var ks: Array = stats.keys()
+	ks.sort()
+	ks.reverse()
+	for k_alive in ks:
+		var st: Dictionary = stats[k_alive]
+		var per_deck_min: float = st["drops"] / maxf(st["deck_s"], 0.001) * 60.0
+		say("NOTE Debris hold at %d, %d alive for %.0f s: %.1f drops a living deck a minute; cubes on a living deck mean %.1f, most %d; over 5 cubes %.0f%% of the time, %d would-be collapses; %.1f cubes active on average" % [
+			n, k_alive, st["t"], per_deck_min, st["cubes"] / maxf(st["deck_s"], 0.001), st["most"], 100.0 * st["over"] / maxf(st["deck_s"], 0.001), st["collapses"], st["active"] / maxf(st["t"], 0.001)])
+	say("NOTE Debris hold at %d: done, %d made of %d, %d recycled by Extended's backstops" % [n, h.counter, h.max_junk, recycled])
+	if is_instance_valid(mg):
+		for d in mg.platforms:
+			d.collapse_after = 5
+		for nid in alive:
+			if mg.players.has(nid) and is_instance_valid(mg.players[nid]):
+				mg.players[nid].fall_cast.enabled = true
+		# One more out ends the round through the game's scoring
+		if alive.size() >= 2 and mg.players.has(alive[0]):
+			decks[alive[0]].collapse_rpc.rpc()
+
+func _nearest_deck(mg, pos: Vector3):
+	var best = null
+	var bd := INF
+	for d in mg.platforms:
+		var dd: float = Vector2(d.global_position.x - pos.x, d.global_position.z - pos.z).length()
+		if dd < bd:
+			bd = dd
+			best = d
+	return best
 
 # A measurement, no row: at each drop tick, how many drop points got a cube. The pool is 40 and a cube comes
 # back only through the catcher or Extended's still backstop, so with every cube out a tick drops only what

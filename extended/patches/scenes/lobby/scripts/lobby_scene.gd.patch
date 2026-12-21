@@ -36,7 +36,7 @@ diff --git a/scenes/lobby/scripts/lobby_scene.gd b/scenes/lobby/scripts/lobby_sc
  	lobby_handler.update_player_list(player_order_by_seat.values())
  
  func fade_loading_screen():
-@@ -294,6 +298,11 @@ func set_player_debug_rpc(_network_id: int, _debug: bool):
+@@ -294,6 +298,22 @@ func set_player_debug_rpc(_network_id: int, _debug: bool):
  @rpc("any_peer", "call_remote", "reliable")
  func player_joined_lobby_rpc(_network_id: int):
  
@@ -45,10 +45,50 @@ diff --git a/scenes/lobby/scripts/lobby_scene.gd b/scenes/lobby/scripts/lobby_sc
 +	player_order_by_seat = NetworkManager.mp8_fit_seats(player_order_by_seat, NetworkManager.mp8_room_all_extended())
 +	if player_order_by_seat.size() != mp8_seats:
 +		print("[MP8] seat map: %d -> %d seats %s" % [mp8_seats, player_order_by_seat.size(), str(player_order_by_seat.values())])
++
++	# [MP8] A join from a player who already holds a seat, under this connection or an older one the
++	# host has not dropped yet, takes that seat: the game's loop below would seat them twice.
++	var mp8_held: int = _mp8_seat_of_same_player(_network_id)
++	if mp8_held >= 0:
++		if player_order_by_seat[mp8_held] != _network_id:
++			print("[MP8] lobby: peer %d rejoined, takes seat %d from its old connection %d" % [
++				_network_id, mp8_held, player_order_by_seat[mp8_held]])
++		player_order_by_seat[mp8_held] = _network_id
++		player_list_updated_rpc.rpc(player_order_by_seat)
++		return
  
  	for key in player_order_by_seat.keys():
  		if player_order_by_seat[key] < 0:
-@@ -413,6 +422,13 @@ func _on_join_allowed(reconnect: bool, game_in_progress: bool, _debug_only: bool
+@@ -302,6 +322,28 @@ func player_joined_lobby_rpc(_network_id: int):
+ 
+ 	player_list_updated_rpc.rpc(player_order_by_seat)
+ 
++# [MP8] The seat held by `network_id`, else by another connection of the same player as the backend's
++# reconnect check reads it (the Steam ID; the name on ENet); -1 if neither.
++func _mp8_seat_of_same_player(network_id: int) -> int:
++	for key in player_order_by_seat.keys():
++		if player_order_by_seat[key] == network_id:
++			return key
++	var backend = NetworkManager.active_backend
++	if backend == null:
++		return -1
++	var prop: String = backend.reconnect_check_property
++	var who = (backend.connected_players.get(network_id, {}) as Dictionary).get(prop)
++	if who == null:
++		return -1
++	for key in player_order_by_seat.keys():
++		var held: int = player_order_by_seat[key]
++		if held < 0:
++			continue
++		var other = (backend.connected_players.get(held, {}) as Dictionary).get(prop)
++		if other != null and typeof(other) == typeof(who) and other == who:
++			return key
++	return -1
++
+ @rpc("any_peer", "call_local", "reliable")
+ func player_list_updated_rpc(_player_order: Dictionary):
+ 
+@@ -413,6 +455,13 @@ func _on_join_allowed(reconnect: bool, game_in_progress: bool, _debug_only: bool
  			if GameManager.is_using_controller():
  				reconnect_handler.cancel_button.grab_focus()
  
@@ -62,7 +102,7 @@ diff --git a/scenes/lobby/scripts/lobby_scene.gd b/scenes/lobby/scripts/lobby_sc
  func _on_join_refused(network_id: int, refuse_reason):
  
  	NetworkManager.leave_lobby()
-@@ -426,11 +442,16 @@ func _on_join_refused(network_id: int, refuse_reason):
+@@ -426,11 +475,16 @@ func _on_join_refused(network_id: int, refuse_reason):
  		NetworkManager.RefuseReason.None:
  			message = tr("LOC_ROOM_UNKNOWN")
  		NetworkManager.RefuseReason.VersionMismatch:
@@ -80,7 +120,7 @@ diff --git a/scenes/lobby/scripts/lobby_scene.gd b/scenes/lobby/scripts/lobby_sc
  
  	GameManager.main_menu_dialog_message = message
  	if not is_inside_tree():
-@@ -470,6 +491,8 @@ func _on_peer_disconnected(_network_id: int):
+@@ -470,6 +524,8 @@ func _on_peer_disconnected(_network_id: int):
  			player_order_by_seat[key] = -1
  			break
  
