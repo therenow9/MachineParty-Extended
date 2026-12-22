@@ -42,6 +42,8 @@ extends Node
 # keeps its own); Offline Bots reads the level each frame.
 # ";dhold=<s>" holds Debris Platforms' players alive in each load (_debris_hold) and takes one out every <s> seconds
 # down to 2, for the cube-rate measurements (the first load only); unattended rounds otherwise end before the pool runs dry.
+# ";dwatch=1" counts Debris Platforms' drops at every tick of every round, on any build and at any count
+# (_debris_watch); ";dfall=1" adds its staging, players out only by their deck collapsing.
 # ";sbidle=1" keeps Smoke Break's bots from smoking (Offline Bots' own stall role, its floor above a full
 # cigarette), so the trolley shoots them all and every seat's death plays; their camera and stat guards still run.
 # ";throwtest=1" measures Debris Platforms' throw (_measure_debris_throw) once play starts, headless.
@@ -313,7 +315,7 @@ func _wanted(names: PackedStringArray) -> Array:
 static func parse_launch(text: String) -> Dictionary:
 	if text.strip_edges().is_empty():
 		return {}
-	var out := {"ok": true, "error": "", "minigame": "", "mode": "split", "bots": MAX_BOTS, "headless_join": -1, "auto": 0, "drop": 0, "stall": AUTO_STALL_SEC, "grace": AUTO_GRACE_SEC, "catches": false, "throwtest": false, "fp": false, "look": "native", "difficulty": -1, "tmstage": "", "tmcam": "", "tmclear": false, "tmdead": "all", "tmopt": "game", "ftie": false, "ownlobby": false, "dhold": 0, "sbidle": false}
+	var out := {"ok": true, "error": "", "minigame": "", "mode": "split", "bots": MAX_BOTS, "headless_join": -1, "auto": 0, "drop": 0, "stall": AUTO_STALL_SEC, "grace": AUTO_GRACE_SEC, "catches": false, "throwtest": false, "fp": false, "look": "native", "difficulty": -1, "tmstage": "", "tmcam": "", "tmclear": false, "tmdead": "all", "tmopt": "game", "ftie": false, "ownlobby": false, "dhold": 0, "dwatch": false, "dfall": false, "sbidle": false}
 	for part in text.split(";", false):
 		var kv: PackedStringArray = part.split("=", true, 1)
 		var key: String = kv[0].strip_edges()
@@ -348,6 +350,11 @@ static func parse_launch(text: String) -> Dictionary:
 			out["ownlobby"] = true
 		elif key == "dhold" and val.is_valid_int() and int(val) >= 5:
 			out["dhold"] = int(val)
+		elif key == "dwatch" and val == "1":
+			out["dwatch"] = true
+		elif key == "dfall" and val == "1":
+			out["dwatch"] = true
+			out["dfall"] = true
 		elif key == "sbidle" and val == "1":
 			out["sbidle"] = true
 		elif key == "tmopt" and Array(val.split("/")).all(func(g): return Array(g.split("+")).all(func(o): return o == "game" or o == "fade" or o == "keep2" or o == "across" or o in ["peashide", "peascut", "peasmove"] or (o.begins_with("stagger") and o.trim_prefix("stagger").is_valid_float()) or (o.begins_with("space") and (o == "space" or o.trim_prefix("space").is_valid_float())) or (o.begins_with("knee") and (o == "knee" or o.trim_prefix("knee").is_valid_float())))):
@@ -508,6 +515,8 @@ func _trace_minigame_end() -> void:
 		if int(_launch.get("dhold", 0)) > 0 and mg.get("junk_handler") != null and not _debris_held:
 			_debris_held = true
 			_unawaited("Debris Platforms hold", _debris_hold.bind(mg, PlayerManager.player_presences.size()))
+		if _launch.get("dwatch", false) and mg.get("junk_handler") != null:
+			_debris_watch(mg)
 		if _launch.get("catches", false) and not _catches_running and mg.get("coach_handler") != null:
 			_unawaited("Table Manners forced catches", _check_table_catches.bind(mg, PlayerManager.player_presences.size()))
 	# Every frame: Offline Bots clears a bot's state on each new player instance.
@@ -1804,7 +1813,8 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			_watch_spider_targets(mg, n)
 		if want_8p and mg_name == "EscalatorPit":
 			await _check_wrong_way_arms(mg, n, false)
-		if on_mp8 and mg_name == "JunkPlatform":
+		# The fade check collapses decks and kills players, which a drop count must not see.
+		if on_mp8 and mg_name == "JunkPlatform" and not _launch.get("dwatch", false):
 			_watch_debris_drops(mg, n)
 			_check_debris_couch(mg, n)
 			await _check_debris_aim(mg, n)
@@ -1877,7 +1887,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			ok("Debris Platforms: %d decks and %d spawn markers at %d seats, every player starting over its own deck" % [want, want, n],
 				mg.platforms.size() == want and markers == want and added == 0 and decks.size() == n and decks.values().max() == 1 and off_deck.is_empty(),
 				[mg.platforms.size(), markers, added, decks, off_deck])
-			if on_mp8:
+			if on_mp8 and not _launch.get("dwatch", false):
 				_watch_debris_drops(mg, n)
 				_check_debris_couch(mg, n)
 				await _check_debris_aim(mg, n)
@@ -3591,11 +3601,12 @@ func _watch_spider_targets(mg, n: int) -> void:
 
 # A staging, no row. Debris Platforms' bots die within about 20 s, so a round never shows the pool running dry
 # or a late round. Here every player is held: its fall check is off and it is put back over its deck if it
-# drops below it, and no deck collapses (each logs when it would have: over 5 cubes for 0.5 s). From DH_FIRST s
-# into play one player at a time is taken out through the game's own path, every `dhold` s, alternately its
-# deck collapsing under it (its cubes fall to the catcher) and a fall with the deck left standing (its cubes stay
-# there), down to 2; DH_LAST s later the hold ends. Per player count left, each living deck's drops a minute,
-# its mean and most cubes, and the share of time it would have collapsed.
+# drops below it, and no deck collapses (each logs when it would have: over its own collapse_after, 3 in the
+# scene, for 0.5 s), so decks hold more cubes than any real round allows. From DH_FIRST s into play one player
+# at a time is taken out through the game's own path, every `dhold` s, alternately its deck collapsing under it
+# (its cubes fall to the catcher) and a fall with the deck left standing (its cubes stay there), down to 2;
+# DH_LAST s later the hold ends. Per player count left, each living deck's drops a minute, its mean and most
+# cubes, and the share of time it would have collapsed.
 var _debris_held := false
 const DH_FIRST := 30.0
 const DH_LAST := 40.0
@@ -3609,7 +3620,9 @@ func _debris_hold(mg, n: int) -> void:
 	var decks: Dictionary = {}
 	for nid in mg.players:
 		decks[nid] = mg.platforms[mg._mp8_nearest_platform(mg.players[nid].global_position)] if mg.has_method("_mp8_nearest_platform") else _nearest_deck(mg, mg.players[nid].global_position)
+	var collapse_at: Dictionary = {}
 	for d in mg.platforms:
+		collapse_at[d] = d.collapse_after
 		d.collapse_after = 999
 	for nid in mg.players:
 		mg.players[nid].fall_cast.enabled = false
@@ -3651,7 +3664,7 @@ func _debris_hold(mg, n: int) -> void:
 			st["deck_s"] += DH_STEP
 			st["cubes"] += c * DH_STEP
 			st["most"] = maxi(st["most"], c)
-			if c > 5:
+			if c > int(collapse_at[d]):
 				over_t[nid] = over_t.get(nid, 0.0) + DH_STEP
 				st["over"] += DH_STEP
 				if over_t[nid] >= 0.5 and over_t[nid] - DH_STEP < 0.5:
@@ -3685,18 +3698,137 @@ func _debris_hold(mg, n: int) -> void:
 	for k_alive in ks:
 		var st: Dictionary = stats[k_alive]
 		var per_deck_min: float = st["drops"] / maxf(st["deck_s"], 0.001) * 60.0
-		say("NOTE Debris hold at %d, %d alive for %.0f s: %.1f drops a living deck a minute; cubes on a living deck mean %.1f, most %d; over 5 cubes %.0f%% of the time, %d would-be collapses; %.1f cubes active on average" % [
+		say("NOTE Debris hold at %d, %d alive for %.0f s: %.1f drops a living deck a minute; cubes on a living deck mean %.1f, most %d; over the collapse count %.0f%% of the time, %d would-be collapses; %.1f cubes active on average" % [
 			n, k_alive, st["t"], per_deck_min, st["cubes"] / maxf(st["deck_s"], 0.001), st["most"], 100.0 * st["over"] / maxf(st["deck_s"], 0.001), st["collapses"], st["active"] / maxf(st["t"], 0.001)])
-	say("NOTE Debris hold at %d: done, %d made of %d, %d recycled by Extended's backstops" % [n, h.counter, h.max_junk, recycled])
+	say("NOTE Debris hold at %d: done, %d made of %d, %d taken back by a recycle (on builds that have one)" % [n, h.counter, _debris_pool_size(h), recycled])
 	if is_instance_valid(mg):
 		for d in mg.platforms:
-			d.collapse_after = 5
+			d.collapse_after = collapse_at[d]
 		for nid in alive:
 			if mg.players.has(nid) and is_instance_valid(mg.players[nid]):
 				mg.players[nid].fall_cast.enabled = true
 		# One more out ends the round through the game's scoring
 		if alive.size() >= 2 and mg.players.has(alive[0]):
 			decks[alive[0]].collapse_rpc.rpc()
+
+# A measurement, no row. A tick's drops are the pool before it, plus the cubes that went into it since (the catcher,
+# and Extended's recycle of still cubes where the build has one), minus the pool after it, plus the cubes made; a
+# cube caught and dropped again between two ticks counts, which comparing active flags between samples misses (the
+# flag count is logged beside it). Per tick a DW line; per death a DW line; when the round leaves, per number of
+# living decks, the drops a living deck a minute and the mean cubes on a living deck, the first 10 s apart.
+# With dfall, a player whose deck stands is put back over it when it drops, its fall check off, so players go out
+# only by their deck collapsing under the press; after DF_RELEASE s of play every player can fall again.
+const DF_RELEASE := 180.0
+var _dwatch_round := 0
+func _debris_watch(mg) -> void:
+	var h = mg.junk_handler
+	if h.timer == null or h.junk_catcher == null:
+		say("NOTE dwatch: no drop timer or catcher")
+		return
+	_dwatch_round += 1
+	var rnd: int = _dwatch_round
+	var n: int = PlayerManager.player_presences.size()
+	var hold: bool = _launch.get("dfall", false)
+	var st := {"pool": 0, "made": 0, "in": 0, "rec": 0, "last_ms": -1, "was": {}, "fallen": {}, "hooked": {}, "decks": {},
+		"buckets": {}, "falls": 0, "crushes": 0, "released": false, "play": 0.0}
+	var recycled := func() -> int:
+		var r = h.get("mp8_stuck_recycled")
+		return int(r) if r != null else 0
+	var map_players := func():
+		for nid in mg.players:
+			if not st["decks"].has(nid) and h.spawn_points.has(nid):
+				st["decks"][nid] = _nearest_deck(mg, h.spawn_points[nid])
+			if st["hooked"].has(nid):
+				continue
+			st["hooked"][nid] = true
+			var p = mg.players[nid]
+			p.event_fallen.connect(func(_by): st["fallen"][nid] = true)
+			p.emit_died.connect(func(_id):
+				var how: String = "fall" if st["fallen"].has(nid) else "crush"
+				st["falls" if how == "fall" else "crushes"] += 1
+				say("DW n=%d r=%d el=%.1f died %s by %s, living %d" % [n, rnd, h.elapsed, p.name, how, h.spawn_points.size()]))
+	h.junk_catcher.body_entered.connect(func(b):
+		if b is RigidBody3D and b.has_method("reset_rpc"):
+			st["in"] += 1)
+	h.timer.timeout.connect(func():
+		if not is_instance_valid(mg) or not mg.is_inside_tree():
+			return
+		map_players.call()
+		var now: int = Time.get_ticks_msec()
+		var pool: int = h.caught_junk.size()
+		var rec: int = recycled.call()
+		var rec_d: int = rec - st["rec"] if rec >= st["rec"] else rec
+		var drops: int = st["pool"] + st["in"] + rec_d - pool + (h.counter - st["made"])
+		var flag := 0
+		var was := {}
+		for k in h.junk_instances:
+			var c = h.junk_instances[k]
+			was[k] = is_instance_valid(c) and c.active
+			if was[k] and not st["was"].get(k, false):
+				flag += 1
+		var living: int = h.spawn_points.size()
+		var dt: float = (now - st["last_ms"]) / 1000.0 if st["last_ms"] >= 0 else float(h.spawn_interval)
+		var cubes: Array = []
+		for nid in h.spawn_points:
+			var d = st["decks"].get(nid)
+			cubes.append(int(d.junk_on_platform) if d != null else -1)
+		var down: int = mg.platforms.filter(func(d): return not d.visible).size()
+		var key = "spin" if h.elapsed < h.time_to_spawn_interval_limit else living
+		var b: Dictionary = st["buckets"].get(key, {"ticks": 0, "drops": 0, "deck_s": 0.0, "cubes": 0, "samples": 0})
+		b["ticks"] += 1
+		b["drops"] += drops
+		b["deck_s"] += living * dt
+		for c in cubes:
+			if c >= 0:
+				b["cubes"] += c
+				b["samples"] += 1
+		st["buckets"][key] = b
+		say("DW n=%d r=%d el=%.2f dt=%.2f living=%d drops=%d flag=%d pool=%d made=%d in=%d rec=%d down=%d cubes=%s" % [
+			n, rnd, h.elapsed, dt, living, drops, flag, pool, h.counter, st["in"], rec_d, down, str(cubes)])
+		st["pool"] = pool
+		st["made"] = h.counter
+		st["in"] = 0
+		st["rec"] = rec
+		st["last_ms"] = now
+		st["was"] = was
+		st["play"] = h.elapsed)
+	var frame := func():
+		if not is_instance_valid(mg) or not mg.is_inside_tree():
+			return
+		map_players.call()
+		if not hold or st["released"] or not h.active:
+			return
+		if h.elapsed >= DF_RELEASE:
+			st["released"] = true
+			for p in mg.players.values():
+				if is_instance_valid(p):
+					p.fall_cast.enabled = true
+			say("DW n=%d r=%d el=%.1f hold released, living %d" % [n, rnd, h.elapsed, h.spawn_points.size()])
+			return
+		for nid in h.spawn_points:
+			var p = mg.players.get(nid)
+			var d = st["decks"].get(nid)
+			if p == null or d == null or not is_instance_valid(p):
+				continue
+			p.fall_cast.enabled = not d.visible
+			if d.visible and p.global_position.y < d.global_position.y - 2.0:
+				p.global_position = d.global_position + Vector3.UP * 1.5
+				p.velocity = Vector3.ZERO
+	get_tree().process_frame.connect(frame)
+	mg.tree_exiting.connect(func():
+		get_tree().process_frame.disconnect(frame)
+		var keys: Array = st["buckets"].keys().filter(func(k): return k is int)
+		keys.sort()
+		keys.reverse()
+		if st["buckets"].has("spin"):
+			keys.push_front("spin")
+		for k in keys:
+			var b: Dictionary = st["buckets"][k]
+			say("NOTE dwatch at %d, round %d, %s: %d ticks over %.0f deck-s, %.1f drops a living deck a minute, %.1f cubes on a living deck" % [
+				n, rnd, "the first 10 s" if k is String else "%d living" % k, b["ticks"], b["deck_s"],
+				b["drops"] / maxf(b["deck_s"], 0.001) * 60.0, float(b["cubes"]) / maxi(b["samples"], 1)])
+		say("NOTE dwatch at %d, round %d: %.0f s of play, %d out by a collapse, %d by a fall%s" % [
+			n, rnd, st["play"], st["crushes"], st["falls"], ", held" if hold else ""]))
 
 func _nearest_deck(mg, pos: Vector3):
 	var best = null
@@ -3708,10 +3840,15 @@ func _nearest_deck(mg, pos: Vector3):
 			best = d
 	return best
 
-# A measurement, no row: at each drop tick, how many drop points got a cube. The pool is 40 and a cube comes
-# back only through the catcher or Extended's still backstop, so with every cube out a tick drops only what
-# came back: to the first points in spawn_points' order, or from mp8_feed_start's deck on where the handler
-# rotates it. Which points those were is that rule, not a reading. Connected after the handler's own timeout.
+# The cubes a round may make: Extended's `mp8_supply` once its first tick has set it, else `max_junk`.
+func _debris_pool_size(h) -> int:
+	var supply = h.get("mp8_supply")
+	return supply if supply is int and supply > 0 else h.max_junk
+
+# A measurement, no row: at each drop tick, how many drop points got a cube. Once the round's cubes are all made,
+# a cube comes back only through the catcher (or a build's recycle), so a tick drops only what came back: to the
+# first points in spawn_points' order, or from mp8_feed_start's deck on where the handler rotates it. Which points
+# those were is that rule, not a reading. Connected after the handler's own timeout.
 func _watch_debris_drops(mg, n: int) -> void:
 	var h = mg.get("junk_handler")
 	if h == null or h.timer == null:
@@ -3748,7 +3885,7 @@ func _watch_debris_drops(mg, n: int) -> void:
 			st["short"] += 1
 			st["worst"] = maxi(st["worst"], short)
 		say("NOTE Debris drops at %d, t=%.1f s: %d points, %d dropped, %d without; made %d of %d, %d back in the pool" % [
-			n, (now - st["t0"]) / 1000.0, ids.size(), got, short, h.counter, h.max_junk, h.caught_junk.size()])
+			n, (now - st["t0"]) / 1000.0, ids.size(), got, short, h.counter, _debris_pool_size(h), h.caught_junk.size()])
 		sample.call())
 	sample.call()
 	# Online at 5-8 the host resends a cube only once it moves; per physics frame, how far each cube resting

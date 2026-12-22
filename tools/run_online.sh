@@ -5,7 +5,7 @@
 # (override.cfg), so the owner's install, mods and saves are only read. Run it from Git Bash; a full
 # playlist takes longer than a tool call allows, so run it in the background.
 #
-#   tools/run_online.sh <roles> [--minigames=A,B|all] [--cap=S] [--limit=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>]
+#   tools/run_online.sh <roles> [--minigames=A,B|all] [--cap=S] [--limit=S] [--dhold=S] [--spoof=<tag>] [--last=joined|spectator|refused:<Reason>]
 #                       [--cast] [--window=<i> [--record=ddagrab:<file.mkv>|movie:<dir>/frame.png|movie:<file.avi>] [--extra=<mod dir>]]
 #                       [--restyle=<i>:<hat>,<glasses>,<suit>@<s>]... [--outfit=<i>:<hat>,<glasses>,<suit>]... [--hold=S] [--all=<mod dir>[,...]]
 #
@@ -44,6 +44,8 @@
 #                or one of the compatibility set), with the environment the runner was given
 #   NP_JAM=1     in the environment: the host stages one caught player emptying their plate in Table Manners (and
 #                at 6 or more a second who is shot); every peer of an all-Extended room must show the same
+#   --dhold=S    Debris Platforms with no fall or collapse for S seconds, so cubes pile up as in a long round
+#                (the host's upload under a full pool); give --cap enough room
 #   MP_GAME_ARGS extra arguments for every peer's game, space-separated (Extended's dev switches, which only
 #                a -test build reads), as in run_selftest.sh
 #
@@ -99,6 +101,7 @@ all=()
 declare -A restyle=()
 declare -A join_outfit=()
 hold_extra=0
+dhold=""
 for a in "$@"; do
   case "$a" in
     --minigames=*) minigames="${a#--minigames=}" ;;
@@ -110,6 +113,7 @@ for a in "$@"; do
     --window=*) window="${a#--window=}"; [[ "$window" =~ ^[0-7]$ ]] || die "--window: a peer index 0-7, not '$window'" ;;
     --record=ddagrab:*.mkv|--record=movie:*/frame.png|--record=movie:*.avi) take="${a#--record=}" ;;
     --hold=*) hold_extra="${a#--hold=}"; [[ "$hold_extra" =~ ^[0-9]+$ ]] || die "--hold: seconds, not '$hold_extra'" ;;
+    --dhold=*) dhold="${a#--dhold=}"; [[ "$dhold" =~ ^[0-9]+$ ]] || die "--dhold: seconds, not '$dhold'" ;;
     --restyle=*) r="${a#--restyle=}"; [[ "$r" =~ ^([0-7]):([a-z0-9_]*,[a-z0-9_]*,[a-z0-9_]+)@([0-9.]+)$ ]] || die "--restyle: <i>:<hat>,<glasses>,<suit>@<seconds>, not '$r'"; restyle[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}@${BASH_REMATCH[3]}" ;;
     --outfit=*) r="${a#--outfit=}"; [[ "$r" =~ ^([0-7]):([a-z0-9_]*,[a-z0-9_]*,[a-z0-9_]+)$ ]] || die "--outfit: <i>:<hat>,<glasses>,<suit>, not '$r'"; join_outfit[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}" ;;
     --all=*) IFS=, read -ra all <<< "${a#--all=}"; for e in "${all[@]}"; do [ -f "$e/mod.json" ] || die "--all: not a mod folder: '$e'"; done ;;
@@ -266,6 +270,7 @@ for i in "${!roles[@]}"; do
   fi
   [ -n "$spoof" ] && [ "${roles[$i]}" = van ] && net="$net;spoof_tag=$spoof"
   [ -n "$cap" ] && net="$net;cap=$cap"
+  [ -n "$dhold" ] && net="$net;dhold=$dhold"
   [ -n "$cast" ] && net="$net;outfit=${outfits[$i]}"
   [ -n "${join_outfit[$i]:-}" ] && net="$net;outfit=${join_outfit[$i]}"
   [ -n "${restyle[$i]:-}" ] && net="$net;restyle=${restyle[$i]}"

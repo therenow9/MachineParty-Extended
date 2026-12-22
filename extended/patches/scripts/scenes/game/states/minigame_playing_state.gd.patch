@@ -86,7 +86,7 @@ diff --git a/scripts/scenes/game/states/minigame_playing_state.gd b/scripts/scen
 +
 +
 +# [MP8] The game's rounds-by-player-count table stops at 4 players: 5-8 take the 4-player entry, so
-+# Duck Hunt is 2 plays at every count (the couch's Original set loads it with 1).
++# Duck Hunt is 2 plays at every count, and both pickers load that count for the round counter.
 +static func mp8_total_rounds(identifier, player_count: int, default_total_rounds: int) -> int:
 +	if not Globals.MinigameRoundsByPlayerCount.has(identifier):
 +		return default_total_rounds

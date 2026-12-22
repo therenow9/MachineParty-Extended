@@ -2,14 +2,14 @@
 
 [![Eight players in the wheat field, in More Cosmetics' hats and glasses, under the Machine Party: Extended logo](images/thumb_1280.jpg)](https://youtu.be/rwQyxxX0Bdo)
 
-### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.4/Machine-Party-Extended-1.3.4.zip) (7.4 MB)
-### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.4/Machine-Party-Extended-1.3.4-with-GameCube.zip) (7.5 MB)
+### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.5/Machine-Party-Extended-1.3.5.zip) (7.4 MB)
+### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.5/Machine-Party-Extended-1.3.5-with-GameCube.zip) (7.5 MB)
 
 **[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)** · **[How every minigame scores](https://therenow9.github.io/machine-party-scoring/)**
 
 [All downloads](https://github.com/therenow9/MachineParty-Extended/releases/latest), including each mod on its own.
 
-Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.4,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
+Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.5,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
 
 It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16). [Offline Bots](#playing-with-bots) isn't included, but it's fully supported: add bots to a couch game, or try Extended with nobody else around.
 
@@ -37,7 +37,7 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 - **Faster split screen.** Views nobody could see are no longer drawn, and at 5 to 8 Chisel Gauntlet's and Inside Job's split-screen shadows cost about half the work. In Inside Job's split screen at 5 to 8, each flashlight's glow around the hand casts no shadow; the beam still does.
 - **EXTENDED on the title screen,** in green down the right edge of the logo.
 - **Chinese, Simplified and Traditional, and Spanish, Spain's and Latin America's:** with the game set to any of them, Extended's own text is in that language too: the lobby cards, The Filter's scoreboard, Duck Hunt's hunter lines and HUD, and the online refusal messages.
-- **Five of the game's own bugs fixed, in every room,** also one with players without Extended. Leaving Debris Platforms while a deck is blinking no longer freezes the game, leaving any minigame as its 3-2-1 countdown ticks no longer crashes it, a Spine Breaker spider thrown into a pillar no longer stalls the round, a double press of Host, Local or Customization in the main menu no longer crashes it, and a player who rejoins the online lobby quickly, or whose join reaches the host twice, no longer gets a second seat (when the host runs Extended).
+- **Six of the game's own bugs fixed.** In every room, also one with players without Extended: leaving Debris Platforms while a deck is blinking no longer freezes the game, leaving any minigame as its 3-2-1 countdown ticks no longer crashes it, a Spine Breaker spider thrown into a pillar no longer stalls the round, and a double press of Host, Local or Customization in the main menu no longer crashes it. When the host runs Extended, a player who rejoins the online lobby quickly, or whose join reaches the host twice, no longer gets a second seat. And on the couch, Duck Hunt's round counter no longer reads "Round 2/1".
 - **One more of the game's bugs fixed at every player count, while every player runs Extended:** in Table Manners, a caught player who empties their plate before the coach pulls the trigger is safe, and his gun jams. Otherwise they're shot and fall. In the game a player who finished in that moment scored, but was shot anyway, and could be left sitting up under the blood.
 
 ## Playing with bots
@@ -69,13 +69,14 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 - **On the couch at 5 to 8: a fairer view from the back seats.** The decks spread out sideways in a flatter oval, with the crushers above the camera.
 - **A crusher that slams down over a deck whose player is still in fades,** half a second later, to 30% opacity, and still blocks debris and players. Whether it hides a deck is judged from the camera (online, each player's own). Half a second after the last player it hides is out, it turns solid again.
 - **Rocks reach the far side at 5 to 8.** A throw at an opponent you face is made stronger, up to 1.75 times, when the game's throw would fall short. Its direction never changes, and short throws stay as they were.
-- **Debris keeps coming, at the game's pace.** A cube resting anywhere but a living player's deck (an emptied deck, the spare deck at 7 players, a ledge) goes back after 5 seconds; in the game's own, resting cubes use up the supply. Cubes in play are capped at 10 per living player, the game's 40 over its 4 decks, so the last players of a round aren't buried.
-- **Every deck gets its turn.** Each drop starts at the next deck along, so when the cubes run short no deck is always the one left out. The game's 40 cubes are kept.
+- **Debris keeps coming to the end of the round.** The game has 40 cubes for its 4 decks; Extended has 10 for each player, so 50 at 5 players and 80 at 8. As in the game, a cube comes back only once it falls off the decks, so cubes left on a deck whose player is out stay there, and late in a long round the drops slow down as the game's do.
+- **Every deck gets its turn.** Each drop starts at the next deck along, so when the cubes run short no deck is always the one left out.
 - **Online, fewer cube updates:** the host sends a resting cube again only every half second, not every frame, while every player runs Extended.
 - **Scoring:** the game's own, unless someone leaves mid-round: the survivor then still scores two more than the last out.
 
 ### Duck Hunt
 
+- **The round counter reads Round 1/2, then Round 2/2,** at every player count. The game's reads "Round 2/1" on the couch: it shows Duck Hunt as 1 round, then plays 2.
 - **Hunters:** 2 at 6 to 8 players, standing 4 m apart; 1 below that. Each player hunts once, so 6 players play 3 rounds, and 7 or 8 play 4.
 - **7 players' last round** has a lone hunter with 18 rounds and faster fire; the countdown's "1" warns HUNTER GREATLY BUFFED.
 - **Ducks:** the game's 3 start points, then up to 4 more just behind them, as many as the round needs.
@@ -201,7 +202,7 @@ To check it loaded, look for `mp8_support: [READY]` in the game log; if it doesn
 
 ## Online play
 
-Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3.4`); a player on another version is refused, and the game says which versions differ, so update together.
+Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3.5`); a player on another version is refused, and the game says which versions differ, so update together.
 
 Players without the mod can join a Machine Party: Extended room, and Extended players a room without it, while it has 4 players or fewer. Rooms of 5 to 8 need Extended for everyone. While anyone in the room lacks Extended, every minigame plays as the game's own (apart from Extended's fixes for five of the game's own bugs), the lobby has the game's 4 seats, and a 5th player is refused. A player joining or leaving counts from the next minigame.
 

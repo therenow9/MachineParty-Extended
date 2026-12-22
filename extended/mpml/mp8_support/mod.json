@@ -1,7 +1,7 @@
 {
   "id": "mp8_support",
   "name": "Machine Party: Extended",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "author": "therenow9",
   "entry": "main.gd",
   "priority": -1000,

@@ -243,7 +243,7 @@ diff --git a/scripts/scenes/game/game.gd b/scripts/scenes/game/game.gd
  	MusicManager.filter_controller.begin_shift(MusicManager.filter_controller.effect_low_pass.cutoff_hz, 300, 0)
  
  	if multiplayer.is_server():
-@@ -643,9 +835,48 @@ func _on_peer_disconnected(_network_id: int):
+@@ -643,9 +835,50 @@ func _on_peer_disconnected(_network_id: int):
  		)
  		intermission_manager.screen_briefing.update_player_data_rpc.rpc(total_score_by_network_id)
  
@@ -289,10 +289,26 @@ diff --git a/scripts/scenes/game/game.gd b/scripts/scenes/game/game.gd
 +	minigame.all_players_loaded()
 +
 +
++const MP8_PLAYING_STATE := "res://scripts/scenes/game/states/minigame_playing_state.gd"
++
  func _on_minigame_pick_finished(minigame_index: int):
  	if debug_no_shuffle:
  		minigame_index = 0
-@@ -675,6 +906,7 @@ func _on_minigame_loaded(_network_id: int):
+@@ -658,10 +891,9 @@ func _on_minigame_pick_finished(minigame_index: int):
+ 	var player_count: int = PlayerManager.player_presences.size()
+ 
+ 	if not GameManager.custom_game:
+-		if Globals.MinigameRoundsByPlayerCount.has(current_minigame_identifier):
+-			total_rounds = Globals.MinigameRoundsByPlayerCount[current_minigame_identifier].get(
+-				player_count, default_total_rounds
+-			)
++		# [MP8] The count the round's end checks, so the round counter shows the plays a minigame gets. The game
++		# reads its table at the room's count, which has no 5-8 entry, and keeps the playlist's count there.
++		total_rounds = load(MP8_PLAYING_STATE).mp8_total_rounds(current_minigame_identifier, player_count, default_total_rounds)
+ 
+ 	load_minigame(
+ 		session_next_minigame_identifier, 
+@@ -675,6 +907,7 @@ func _on_minigame_loaded(_network_id: int):
  
  	if _network_id == 1:
  		minigame_players_loaded.append(1)
@@ -300,7 +316,7 @@ diff --git a/scripts/scenes/game/game.gd b/scripts/scenes/game/game.gd
  		_host_minigame_loaded_rpc.rpc(GameManager.current_minigame_identifier)
  	else:
  		_client_minigame_loaded_rpc.rpc(_network_id)
-@@ -690,6 +922,7 @@ func _on_minigame_ready(_network_id: int):
+@@ -690,6 +923,7 @@ func _on_minigame_ready(_network_id: int):
  		)
  
  func _on_host_minigame_loaded():
@@ -308,7 +324,7 @@ diff --git a/scripts/scenes/game/game.gd b/scripts/scenes/game/game.gd
  	_host_minigame_loaded_rpc.rpc(GameManager.current_minigame_identifier)
  
  func _on_player_added_to_join_queue(network_id: int):
-@@ -707,12 +940,81 @@ func _on_host_overlay_minigame_selected(minigame_identifier: Globals.MinigameIde
+@@ -707,12 +941,81 @@ func _on_host_overlay_minigame_selected(minigame_identifier: Globals.MinigameIde
  
  	load_minigame(minigame_identifier, false, 1)
  
@@ -391,7 +407,7 @@ diff --git a/scripts/scenes/game/game.gd b/scripts/scenes/game/game.gd
  	for network_id in player_scores.keys():
  		if round_score_by_network_id.has(network_id):
  			round_score_by_network_id[network_id] += player_scores[network_id] * score_multiplier
-@@ -774,3 +1076,55 @@ func _viewport_size_changed():
+@@ -774,3 +1077,55 @@ func _viewport_size_changed():
  	for cr in effect_rects:
  		cr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  		cr.set_deferred("size", vp_size)

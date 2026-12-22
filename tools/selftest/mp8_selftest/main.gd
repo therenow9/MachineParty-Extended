@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.3.4"
+const TAG := "mp-extended-1.3.5"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -976,48 +976,40 @@ const JP_CUBE := "res://minigames/junk_platform/components/junk_cube_rigidbody/j
 const JP_PLAYER := "res://minigames/junk_platform/components/player/scripts/junk_platform_player.gd"
 const JP_HANDLER := "res://minigames/junk_platform/scripts/junk_handler.gd"
 
-# A still cube off every living player's deck goes back after the short time: a deck reaches its radius plus
-# half a cube from its spawn point, and a player who is out takes their deck with them.
-func _debris_living_deck_row() -> void:
-	if not _declares(JP_HANDLER, "_mp8_on_living_deck"):
-		ok("Debris living deck: _mp8_on_living_deck is declared", false)
-		return
-	var hs := _runtime_script("Debris living deck stand-in", "extends \"%s\"\nfunc _ready() -> void:\n\tpass\n" % JP_HANDLER)
+# The pool is the game's 10 cubes a deck: 40 up to 4 decks, 10 per deck the first tick sees past that, kept when
+# players go out, and a cube comes back only through the catcher, as in the game. The ticks here make no cube
+# (`counter` is past the pool and the catcher is empty), so only the pool's size is read.
+func _debris_pool_rows() -> void:
+	var per_living = (load(JP_HANDLER) as GDScript).get_script_constant_map().get("MP8_CUBES_PER_LIVING")
+	ok("Debris: the pool is 10 cubes per deck", per_living == 10, per_living)
+	ok("Debris: no cube is taken back but through the catcher", not _declares(JP_HANDLER, "_mp8_recycle_stuck_junk"))
+	var hs := _runtime_script("Debris pool stand-in", "extends \"%s\"\nfunc _ready() -> void:\n\tpass\n" % JP_HANDLER)
 	if hs == null:
 		return
+	var sizes := []
+	for decks in [[1, 2], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6, 7, 8]]:
+		var h: Node = hs.new()
+		add_child(h)
+		h.set_physics_process(false)
+		var t := Timer.new()
+		h.add_child(t)
+		h.set("timer", t)
+		h.set("counter", 1000)
+		var pts: Dictionary[int, Vector3] = {}
+		for d in decks:
+			pts[d] = Vector3(d * 20, 20, 0)
+		h.set("spawn_points", pts)
+		h.call("_on_timer_timeout")
+		var first: int = h.get("mp8_supply")
+		for d in decks.slice(1):
+			(h.get("spawn_points") as Dictionary).erase(d)
+		h.call("_on_timer_timeout")
+		sizes.append([first, h.get("mp8_supply")])
+		h.free()
+	ok("Debris: the pool is 40 at 2 decks, 50 at 5, 80 at 8, and stays when players go out", sizes == [[40, 40], [50, 50], [80, 80]], sizes)
 	var h: Node = hs.new()
 	add_child(h)
 	h.set_physics_process(false)
-	var r: float = h.get("platform_radius")
-	var pts: Dictionary[int, Vector3] = {1: Vector3(0, 20, 0), 2: Vector3(30, 20, 0)}
-	h.set("spawn_points", pts)
-	var got := [
-		h.call("_mp8_on_living_deck", Vector3(r + 0.7, 0.5, 0)),
-		h.call("_mp8_on_living_deck", Vector3(30, 0.5, -(r + 0.7))),
-		h.call("_mp8_on_living_deck", Vector3(r + 0.8, 0.5, 0)),
-		h.call("_mp8_on_living_deck", Vector3(15, 0.5, 0))]
-	(h.get("spawn_points") as Dictionary).erase(2)
-	got.append(h.call("_mp8_on_living_deck", Vector3(30, 0.5, 0)))
-	ok("Debris living deck: on at the radius plus half a cube, off past it, between decks and on an out player's deck",
-		got == [true, true, false, false, false], [r, got])
-	var per_living = (load(JP_HANDLER) as GDScript).get_script_constant_map().get("MP8_CUBES_PER_LIVING")
-	ok("Debris: cubes out capped at 10 per living player", per_living == 10, per_living)
-	# A still cube on a living deck stays in play however long it rests; the cap keeps the pool off the last decks.
-	var cs := _runtime_script("Debris cube stand-in", "extends \"%s\"\nfunc _ready() -> void:\n\tpass\nfunc _physics_process(_d: float) -> void:\n\tpass\n" % JP_CUBE)
-	if cs != null:
-		var cube: RigidBody3D = cs.new()
-		cube.freeze = true
-		h.add_child(cube)
-		cube.global_position = Vector3(1, 0.5, 0)
-		cube.set("active", true)
-		var ji: Dictionary[int, JunkCubeRigidbody] = {7: cube}
-		h.set("junk_instances", ji)
-		h.set("active", true)
-		for i in 3:
-			h.call("_mp8_recycle_stuck_junk", 20.0)
-		ok("Debris: a still cube on a living deck stays past 60 s", (h.get("caught_junk") as Array).is_empty() and cube.get("active") == true,
-			[(h.get("caught_junk") as Array).size(), cube.get("active")])
-		h.set("active", false)
 	# Online, a cube is resent only once it has moved: 1 cm or 1 degree from its last send.
 	if h.has_method("_mp8_junk_unmoved"):
 		var a := Transform3D(Basis(), Vector3(3, 1, 2))
@@ -1047,24 +1039,20 @@ func _mixed_debris_rows(nm: Node) -> void:
 		_copy_row("Debris throw", JP_PLAYER, "_mp8_game_update_interaction(_delta: float)", extended, "update_interaction", [0.016], {"is_hit": true})
 		_copy_row("Debris junk phase", JP_HANDLER, "_mp8_game_set_active(_active: bool)", extended, "set_active", [false])
 		_copy_row("Debris junk drop", JP_HANDLER, "_mp8_game_on_timer_timeout()", extended, "_on_timer_timeout", [], {"mp8_paused": true})
-		# The handler's frame, by effect as well: Extended's clears the idle times while the junk is off, the game's
-		# keeps none.
+		# The handler's frame: Extended's own, or the game's copy.
 		if _declares(JP_HANDLER, "_mp8_game_physics_process"):
 			var hs := _runtime_script("Debris junk frame stand-in", "extends \"%s\"\nvar mp8_test_copies := 0\nfunc _ready() -> void:\n\tpass\nfunc _mp8_game_physics_process(_delta: float) -> void:\n\tmp8_test_copies += 1\n" % JP_HANDLER)
 			if hs != null:
 				var h: Node = hs.new()
 				add_child(h)
 				h.set_physics_process(false)
-				var idle: Dictionary[int, float] = {7: 1.0}
-				h.set("mp8_idle_time", idle)
 				h.call("_physics_process", 0.016)
-				var left: int = (h.get("mp8_idle_time") as Dictionary).size()
-				ok("Debris junk frame, %s: %s" % [room, "Extended's own" if extended else "the game's copy"], h.get("mp8_test_copies") == (0 if extended else 1) and (left == 0) == extended, [h.get("mp8_test_copies"), left])
+				ok("Debris junk frame, %s: %s" % [room, "Extended's own" if extended else "the game's copy"], h.get("mp8_test_copies") == (0 if extended else 1), h.get("mp8_test_copies"))
 				h.free()
 		else:
 			ok("Debris junk frame, %s: the game's _physics_process is declared" % room, false)
 		if extended:
-			_debris_living_deck_row()
+			_debris_pool_rows()
 		if not extended:
 			_copy_row("Debris spawns", JP, "_mp8_game_spawn_players()", false, "spawn_players")
 			_copy_row("Debris camera turn", JP, "_mp8_game_rotate_camera_rpc(_rotation: float)", false, "rotate_camera_rpc", [180.0])
@@ -1965,8 +1953,8 @@ func _ending_lines() -> void:
 	var all_ranked: Array = se.mp8_ids_in_rank_order(ucs, 0)
 	ok("final screen, rank order at threshold 0", all_ranked == [3, 5, 1], all_ranked)
 
-# Duck Hunt is the game's 2 plays at every count, the couch's Original set loading it with 1; a
-# minigame outside the game's table keeps what it loaded.
+# Duck Hunt is the game's 2 plays at every count; a minigame outside the game's table keeps what it
+# loaded.
 func _duck_hunt_plays() -> void:
 	var st = load("res://scripts/scenes/game/states/minigame_playing_state.gd")
 	if st == null or not st.has_method("mp8_total_rounds"):
@@ -1978,6 +1966,37 @@ func _duck_hunt_plays() -> void:
 	ok("Duck Hunt plays at 1-8 players, loaded with 1: 2 each", got == [2, 2, 2, 2, 2, 2, 2, 2], got)
 	var other: int = st.mp8_total_rounds(Globals.MinigameIdentifier.GreenPea, 8, 3)
 	ok("Table Manners at 8 keeps its loaded 3 rounds", other == 3, other)
+	# The pick loads the count the round's end checks, so the counter reads 1/2 then 2/2. Loaded with 1, as the
+	# game's couch picker sets it, so a picker that keeps the loaded count fails at 4 (couch) or 6 (online).
+	if GameManager.custom_game:
+		ok("Duck Hunt loads: not a custom game", false)
+		return
+	# The pick counts the seated players, and the headless menu seats none: stand-ins, put back after.
+	var seated: Dictionary[int, PlayerPresence] = PlayerManager.player_presences
+	for n in [4, 6]:
+		var stand_ins: Dictionary[int, PlayerPresence] = {}
+		for i in n:
+			stand_ins[i + 1] = PlayerPresence.new()
+		PlayerManager.player_presences = stand_ins
+		for path in [GAME, "res://scenes/local_game/script/local_game.gd"]:
+			var gs := _runtime_script("Duck Hunt loads stand-in on %s" % path.get_file(), "extends \"%s\"\nvar mp8_test_loaded := -1\nfunc _ready() -> void:\n\tpass\nfunc load_minigame(_id: Globals.MinigameIdentifier, _is_round: bool, _total_rounds: int = -1):\n\tmp8_test_loaded = _total_rounds\n" % path)
+			if gs == null:
+				continue
+			var loads := []
+			for pick in [[Globals.MinigameIdentifier.DuckHunt, 1], [Globals.MinigameIdentifier.GreenPea, 3]]:
+				var g: Node = gs.new()
+				var ids: Array[Globals.MinigameIdentifier] = [pick[0]]
+				var rounds: Dictionary[Globals.MinigameIdentifier, int] = {pick[0]: pick[1]}
+				g.set("session_minigame_list", ids)
+				g.set("session_minigame_rounds", rounds)
+				g.set("session_next_minigame_identifier", pick[0])
+				g.call("_on_minigame_pick_finished", 0)
+				loads.append(g.get("mp8_test_loaded"))
+				g.free()
+			ok("Duck Hunt loads with its 2 plays, Table Manners with its 3, at %d (%s)" % [n, path.get_file()], loads == [2, 3], loads)
+		PlayerManager.player_presences = seated
+		for pp in stand_ins.values():
+			pp.free()
 
 func _dvd_spawns(extended: bool, room: String) -> void:
 	var s := _guard_script("dvd_roomba")

@@ -155,7 +155,28 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  
  	MusicManager.filter_controller.begin_shift(MusicManager.filter_controller.effect_low_pass.cutoff_hz, 300, 0)
  
-@@ -299,8 +376,12 @@ func _on_minigame_loaded(_network_id: int):
+@@ -273,6 +350,8 @@ func clear_game_scores_rpc():
+ 
+ 
+ 
++const MP8_PLAYING_STATE := "res://scripts/scenes/game/states/minigame_playing_state.gd"
++
+ func _on_minigame_pick_finished(minigame_index: int):
+ 
+ 	if debug_no_shuffle:
+@@ -286,8 +365,9 @@ func _on_minigame_pick_finished(minigame_index: int):
+ 	var player_count: int = PlayerManager.player_presences.size()
+ 
+ 	if not GameManager.custom_game:
+-		if current_minigame_identifier == Globals.MinigameIdentifier.DuckHunt:
+-			total_rounds = 1
++		# [MP8] The count the round's end checks, so the round counter shows the plays a minigame gets. The game
++		# sets Duck Hunt to 1 here yet plays it twice: Round 2/1.
++		total_rounds = load(MP8_PLAYING_STATE).mp8_total_rounds(current_minigame_identifier, player_count, default_total_rounds)
+ 
+ 	load_minigame(
+ 		session_next_minigame_identifier, 
+@@ -299,8 +379,12 @@ func _on_minigame_loaded(_network_id: int):
  	capture_input = false
  
  func _on_minigame_ready(_network_id: int):
@@ -170,7 +191,7 @@ diff --git a/scenes/local_game/script/local_game.gd b/scenes/local_game/script/l
  	state_machine.transition_to_rpc(&"MinigameStart")
  	minigame.initialize(
  		session_current_minigame_round, 
-@@ -308,14 +389,48 @@ func _on_minigame_ready(_network_id: int):
+@@ -308,14 +392,48 @@ func _on_minigame_ready(_network_id: int):
  		total_score_by_network_id
  	)
  

@@ -6,7 +6,8 @@ extends Node
 # MP_NET (set by the runner, one per process): role=host|join;name=P1;seats=N;minigames=A,B|all;
 #   spoof_tag=<tag> (send game_version+<tag>, as Extended before 0.22 did);hold=<s> (host: wait after seating, for a joiner
 #   meant to be refused);cap=<s> (end the run that long into a minigame that hasn't ended);limit=<s>;
-#   idle (no presses);diag (the picker's and briefing's state in each STATE line). Results go to
+#   idle (no presses);diag (the picker's and briefing's state in each STATE line);dhold=<s> (Debris Platforms: no
+#   fall or collapse for that long, so cubes pile up). Results go to
 #   mods/net_peer/result.txt, one event a line.
 # A trailer peer (run_online.sh --cast/--window/--record) adds: outfit=<hat>,<glasses>,<suit> (sent in the join
 #   data, enet_backend.gd save_player_info); window=<x>,<y> (borderless, on top, 960x540 there; its lines carry
@@ -387,6 +388,8 @@ func _watch() -> void:
 			_probe_at = Time.get_ticks_msec() + PROBE_MS
 			if OS.get_environment("NP_JAM") == "1" and key.begins_with("GreenPea"):
 				_stage_jam(mg)
+			if cfg.has("dhold") and key.begins_with("JunkPlatform"):
+				_debris_hold(mg)
 		elif _probe_at > 0 and Time.get_ticks_msec() >= _probe_at:
 			_probe_at = 0
 			_probe(mg)
@@ -455,6 +458,40 @@ func _cubes_snapshot(mg) -> void:
 			var o: Vector3 = c.global_position
 			parts.append("%d:%.3f,%.3f,%.3f" % [k, o.x, o.y, o.z])
 	say("CUBES u=%.3f %s" % [Time.get_unix_time_from_system(), " ".join(parts)])
+
+# Debris Platforms with no one going out, so cubes pile up as in a long round: on every peer no player's fall
+# counts, and on the host no deck collapses, for dhold=<s> seconds of play; then the round ends as usual.
+func _debris_hold(mg) -> void:
+	# junk_handler.active is the host's alone; play has started on every peer once the state machine says so
+	# and the players are in (mg.players is the host's alone too). Decks and players are held each frame: Extended
+	# builds its extra decks after the load.
+	while is_instance_valid(mg) and not (_playing and _debris_players(mg).size() > 0):
+		await get_tree().process_frame
+	if not is_instance_valid(mg):
+		return
+	var collapse_at := {}
+	var end_at: int = Time.get_ticks_msec() + int(float(cfg["dhold"]) * 1000.0)
+	say("DHOLD on for %s s" % cfg["dhold"])
+	while is_instance_valid(mg) and mg.is_inside_tree() and Time.get_ticks_msec() < end_at:
+		if multiplayer.is_server():
+			for d in mg.platforms:
+				if not collapse_at.has(d):
+					collapse_at[d] = d.collapse_after
+				d.collapse_after = 999
+		for pl in _debris_players(mg):
+			pl.fall_cast.enabled = false
+		await get_tree().process_frame
+	if not is_instance_valid(mg) or not mg.is_inside_tree():
+		return
+	for d in collapse_at:
+		if is_instance_valid(d):
+			d.collapse_after = collapse_at[d]
+	for pl in _debris_players(mg):
+		pl.fall_cast.enabled = true
+	say("DHOLD off, %d decks held" % collapse_at.size())
+
+func _debris_players(mg) -> Array:
+	return mg.players_node.get_children().filter(func(c): return is_instance_valid(c) and c.get("fall_cast") != null)
 
 # What each player model wears against its presence's suit colour; "fallback" is the game's blue on a colour
 # that isn't blue, which is what a name the assigner doesn't know looks like when nothing recolours it.
