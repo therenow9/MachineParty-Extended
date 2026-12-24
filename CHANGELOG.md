@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0 (2026-12-24)
+
+Extended 1.4.0 comes with Better Couch Lobby 1.3.2, More Cosmetics 1.2.2 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (unchanged).
+
+- **The version is `mp-extended-1.4`.** Players on 1.3.5 and 1.4 can't join each other; players without Extended still can, at 4 or fewer.
+
+**Changed:**
+
+- **Wrong Way at 5 to 8: eight real escalators.** Every lane now has a divider on both sides, with the game's own steel side, a black handrail that loops round at the end like the game's, and dirty glass between them. The walls between the game's four escalators no longer show between the steps, and the fence and rock on both sides moved out to make room. The lanes, the camera and the scoring are unchanged, and 2 to 4 players keep the game's own escalators.
+- **Forklift Certified at 5 to 8: eight matching bays, every counter in front.** The four added bays are now the game's own sunken bay, and the game's four are back at their real size. The left and right middle bays' counters no longer lie sideways at the edge: every counter is in front of its bay, facing the camera, with bigger digits. Crates start clear of the counters. The yard, the camera and the scoring are unchanged, and 2 to 4 players keep the game's own yard.
+- **A wider lobby room, on the couch and online.** The walls and floor now fill the screen, with no black at the sides and bottom, and the seats are spread out so every player can be seen. Online, the seats stay clear of the outfit picker and the Polaroids. A room with a player who doesn't have Extended keeps the game's own room.
+- **Online, players without Better Couch Lobby see outfit changes too, when the host has it.** A change made in the online lobby's outfit picker, by the host or by any player with Better Couch Lobby, now reaches players without the mod a moment later, in the room and in the match: the host passes it on through the game's own calls. Before, they kept seeing the outfit you joined in. In a room whose host doesn't have Better Couch Lobby, they still do.
+
+**Fixed:**
+
+- **Debris Platforms at 5 to 8: no more freeze when a crusher first turns see-through.** The graphics driver prepared the see-through crusher the first time one was drawn, half a second after a slam, which could stop the game for a second or two. That now happens while the minigame loads, before the round card. A load that has to prepare it takes about that much longer; every other load is as quick as before.
+- **Minefield: the "Round x of y" card appears with its sound when players wear More Cosmetics' suit colours** (More Cosmetics 1.2.2). Minefield uses a suit texture of its own, and each colour was painted onto it as the card started, about 0.3 s a colour, so with seven colours the card came 2 seconds late. The colours are now painted in the background when they are picked.
+- **No more short stall in the lobby the first time each of More Cosmetics' suit colours is picked** (More Cosmetics 1.2.2). Each new colour stopped the game for about 0.3 s, online for everyone in the room with the mod. All seven are now painted in the background as the lobby opens.
+
 ## 1.3.5 (2026-12-21)
 
 Extended 1.3.5 follows 1.3.4 on the same day, to fix Debris Platforms at 5 to 8. It comes with Better Couch Lobby 1.3.1, More Cosmetics 1.2.1 and, in the `-with-GameCube` zip, GameCube Controller Support 1.2.0 (all three unchanged).

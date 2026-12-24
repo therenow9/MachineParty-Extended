@@ -6,12 +6,14 @@ extends Node
 # %TEMP%/machine-party-tests/cl_after/, never into the tree.
 
 const LOBBY := "res://scenes/local_lobby/local_lobby.tscn"
-const WALL_X := 6.517
-# Row 2's offset and the camera scale, as picked from renders.
-const OFFSET := Vector3(0.2, 0.0, 5.8)
-# Seat 6 and its chair (the copy of chair_001) sit further toward the camera, clear of seat 3's legs.
-const SEAT6 := 5
-const SEAT6_NUDGE := Vector3(0.0, 0.0, 0.6)
+const WALL_X := 8.317
+const WALL_FRONT := 17.5
+# The layout and the camera scale, as picked from renders: each seat's shift from the scene's seat it uses or copies,
+# and each chair's, the scene's own then its copy.
+const SEATS := [Vector3(-1.3, 0, 0), Vector3(0.34, 0, 0), Vector3(1.8, 0, 0), Vector3(3.4, 0, 0),
+	Vector3(-1.8, 0, 5.5), Vector3(-1.75, 0, 6.6), Vector3(-0.2, 0, 5.6), Vector3(0.8, 0, 5.8)]
+const CHAIRS := {"chair_003": [SEATS[0], SEATS[4]], "chair_001": [SEATS[1], SEATS[5]], "chair_002": [SEATS[2], SEATS[6]],
+	"chair_007": [SEATS[3], SEATS[7]], "chair_012": [Vector3(3.05, 0, -0.85), Vector3(0.65, 0, -7.25)]}
 # A leg's centre line to a chair or body not its own; a shoe or trouser leg takes up the first 0.1-0.15 m.
 const LEG_CLEARANCE := 0.2
 const CAM_Y := 1.08
@@ -82,10 +84,7 @@ func _run() -> void:
 
 	for i in 8:
 		var want: Transform3D = seats[i % n]
-		if i >= n:
-			want.origin += OFFSET
-		if i == SEAT6:
-			want.origin += SEAT6_NUDGE
+		want.origin += SEATS[i]
 		var t: Transform3D = players.get_child(i).transform
 		ok("P%d model at its picked transform" % (i + 1), t.is_equal_approx(want), "%s want %s" % [t.origin, want.origin])
 	var assigners := {}
@@ -95,14 +94,18 @@ func _run() -> void:
 		ok("P%d dresser is inside its own model" % (i + 1), players.get_child(i).is_ancestor_of(a), a.get_path())
 	ok("8 distinct dressers", assigners.size() == 8, assigners.size())
 
-	var row: Node = room.get_node("lobby environment1").get_node_or_null("MP8ChairRow")
+	var env: Node = room.get_node("lobby environment1")
+	var walls: AABB = env.get_node("walls2").mesh.get_aabb()
+	ok("the room fills the picture and is widened", absf(walls.end.z - WALL_FRONT) < 0.01 and absf(walls.end.x - WALL_X) < 0.01 and absf(walls.position.x + WALL_X) < 0.01, walls)
+	for c in chairs:
+		ok("the scene's %s at its picked place" % c, CHAIRS.has(c) and env.get_node(c).position.is_equal_approx(chairs[c] + CHAIRS[c][0]), env.get_node(c).position)
+	var row: Node = env.get_node_or_null("MP8ChairRow")
 	ok("chair row exists", row != null)
 	if row:
 		ok("one chair copy per visible chair", row.get_child_count() == chairs.size(), [row.get_child_count(), chairs.size()])
 		for c in row.get_children():
 			var src := String(c.name).trim_prefix("MP8")
-			var shift: Vector3 = OFFSET + (SEAT6_NUDGE if src == "chair_001" else Vector3.ZERO)
-			ok("chair %s at +offset" % src, chairs.has(src) and c.position.is_equal_approx(chairs[src] + shift), c.position)
+			ok("the copy of %s at its picked place" % src, chairs.has(src) and c.position.is_equal_approx(chairs[src] + CHAIRS[src][1]), c.position)
 	var cam_want := Vector3(cam0.x, cam0.y * CAM_Y, cam0.z * CAM_Z)
 	ok("camera pulled back", cam.position.distance_to(cam_want) < CAM_DRIFT, "%s want %s" % [cam.position, cam_want])
 
@@ -161,10 +164,7 @@ func _run() -> void:
 	var moved := []
 	for i in 8:
 		var want: Transform3D = seats[i % n]
-		if i >= n:
-			want.origin += OFFSET
-		if i == SEAT6:
-			want.origin += SEAT6_NUDGE
+		want.origin += SEATS[i]
 		if not players.get_child(i).transform.is_equal_approx(want):
 			moved.append(i + 1)
 	ok("re-entry keeps every model where it was", moved.is_empty(), moved)

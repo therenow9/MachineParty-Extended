@@ -1,7 +1,7 @@
 diff --git a/minigames/escalator_pit/scripts/escalator_pit.gd b/minigames/escalator_pit/scripts/escalator_pit.gd
 --- a/minigames/escalator_pit/scripts/escalator_pit.gd
 +++ b/minigames/escalator_pit/scripts/escalator_pit.gd
-@@ -42,6 +42,149 @@ var camera_progress: float = PI + (PI * 0.5)
+@@ -42,9 +42,489 @@ var camera_progress: float = PI + (PI * 0.5)
  
  var collective_speed: float = 0.0
  
@@ -32,6 +32,8 @@ diff --git a/minigames/escalator_pit/scripts/escalator_pit.gd b/minigames/escala
 +# Hidden while expanded: the dividers between troughs (players stand 1.6 from them) and the handrail
 +# assembly `Plane_003`, which spans every lane at mid-height and is clipped at the strip spacing.
 +const MP8V_HIDDEN: Array[String] = ["cylinder", "plane_003"]
++
++var _mp8v_eight_lanes: bool = false
 +
 +
 +func _mp8v_build_eight_lanes() -> void :
@@ -71,6 +73,7 @@ diff --git a/minigames/escalator_pit/scripts/escalator_pit.gd b/minigames/escala
 +		outer.position = Vector3(clone.position.x, MP8V_SPAWN_Y, lane_z)
 +		outers.append(outer)
 +	player_spawn_positions.append_array(outers)
++	_mp8v_eight_lanes = true
 +
 +	var screens: int = _mp8v_split_crts()
 +	var hidden: int = 0
@@ -120,6 +123,336 @@ diff --git a/minigames/escalator_pit/scripts/escalator_pit.gd b/minigames/escala
 +	return MP8V_LANES
 +
 +
++# ---------------- [MP8] a divider between every two strips ----------------
++# An escalator side in the 0.76 between two strips: the game's steel, a black handrail shaped like the game's, and
++# dirty glass between them. Heights are measured square to the incline, up from the strips' path.
++# The rail is half the game's height: at its own it hides the runners in the next lane.
++const MP8V_RAIL_HEIGHT: float = 1.7
++const MP8V_RAIL_SIZE: Vector2 = Vector2(0.4, 0.22)
++# How far out (z) the rail's loop reaches, and its radius. The sunk platform's lip is at -MP8V_FLOOR_DROP.
++const MP8V_LOOP_END: float = 0.6
++const MP8V_LOOP_RADIUS: float = 0.8
++const MP8V_DIVIDER_WIDTH: float = 0.7
++# Lowers the game's steel side until its top just clears the steps, and sets its front back from the loop.
++const MP8V_STEEL_DROP: float = 0.65
++const MP8V_STEEL_FRONT: float = -0.4
++# The fence and the quarry rock reach over the outer dividers: both sides move out, and rock beside the lanes
++# stays past MP8V_SIDE_CLEAR.
++const MP8V_SIDE_SHIFT: float = 1.1
++const MP8V_SIDE_CLEAR: float = 13.35
++
++
++func _mp8v_build_dividers() -> void :
++
++	var xs: Array[float] = []
++	var curve_path: Path3D = null
++	for child in stair_handler.paths_parent.get_children():
++		if child is Path3D:
++			xs.append(child.global_position.x)
++			curve_path = child
++	xs.sort()
++	var art: Array[Node3D] = _mp8v_named(self, "plane_003")
++	var floors: Array[Node3D] = _mp8v_named(self, "base platform")
++	if art.size() != 1 or floors.size() != 1 or not art[0] is MeshInstance3D or not floors[0] is MeshInstance3D:
++		push_warning("[MP8] Wrong Way 8p: escalator art not found; no dividers")
++		return
++	var platform: MeshInstance3D = floors[0]
++
++	# The incline is the path's last segment: the first is the short drop at the top.
++	var count: int = curve_path.curve.point_count
++	var bottom: Vector3 = curve_path.global_transform * curve_path.curve.get_point_position(count - 1)
++	var top: Vector3 = curve_path.global_transform * curve_path.curve.get_point_position(count - 2)
++	bottom.x = 0.0
++	top.x = 0.0
++
++	var steel: ArrayMesh = _mp8v_steel_mesh(art[0])
++	if steel == null:
++		push_warning("[MP8] Wrong Way 8p: the escalators' steel side is not where it was; no dividers")
++		return
++
++	var housing: Material = platform.get_active_material(0)
++	if housing is StandardMaterial3D:
++		housing = housing.duplicate()
++		housing.uv1_triplanar = true
++		housing.uv1_scale = Vector3.ONE * 0.5
++	var line: PackedVector2Array = _mp8v_rail_line(bottom, top)
++	var rail: ArrayMesh = _mp8v_band(line, MP8V_RAIL_SIZE.x, MP8V_RAIL_SIZE.y, 0.0)
++	rail.surface_set_material(0, _mp8v_flat(Color(0.05, 0.05, 0.05), 0.55, 0.0))
++	var strip: ArrayMesh = _mp8v_band(line, MP8V_RAIL_SIZE.x * 0.7, 0.05, MP8V_RAIL_SIZE.y * 0.5 + 0.02)
++	strip.surface_set_material(0, _mp8v_flat(Color(0.34, 0.35, 0.37), 0.6, 0.35))
++	var glass: ArrayMesh = _mp8v_glass_mesh(line, bottom, top)
++
++	var holder: Node3D = Node3D.new()
++	holder.name = "MP8V_Dividers"
++	add_child(holder)
++	holder.global_transform = Transform3D.IDENTITY
++	var half: float = (xs[1] - xs[0]) * 0.5
++	var at: Array[float] = [xs[0] - half]
++	for i in xs.size() - 1:
++		at.append((xs[i] + xs[i + 1]) * 0.5)
++	at.append(xs[-1] + half)
++	for x in at:
++		var divider: Node3D = Node3D.new()
++		holder.add_child(divider)
++		divider.position.x = x
++		for mesh in [steel, rail, strip, glass]:
++			_mp8v_mesh_node(divider, mesh)
++		_mp8v_slab(divider, bottom, top, MP8V_DIVIDER_WIDTH, -1.2, 0.2, housing)
++	# With the old walls gone the gaps between the steps would open onto the pit.
++	var plate: MeshInstance3D = _mp8v_slab(holder, bottom, top, at[-1] - at[0], -1.2, -1.1,
++		_mp8v_flat(Color(0.015, 0.015, 0.015), 1.0, 0.0))
++	plate.position.x = (at[0] + at[-1]) * 0.5
++
++	var cut: int = _mp8v_cut_old_walls(platform, bottom, top)
++	var moved: int = _mp8v_move_sides(bottom, top)
++	print("[MP8] Wrong Way 8p: %d dividers, %d wall triangles cut, %d side meshes moved" % [at.size(), cut, moved])
++
++
++func _mp8v_flat(color: Color, roughness: float, metallic: float) -> StandardMaterial3D :
++	var mat: StandardMaterial3D = StandardMaterial3D.new()
++	mat.albedo_color = color
++	mat.roughness = roughness
++	mat.metallic = metallic
++	return mat
++
++
++func _mp8v_mesh_node(parent: Node3D, mesh: Mesh) -> MeshInstance3D :
++	var node: MeshInstance3D = MeshInstance3D.new()
++	node.mesh = mesh
++	parent.add_child(node)
++	return node
++
++
++# A box along the incline, from height h0 to h1.
++func _mp8v_slab(parent: Node3D, bottom: Vector3, top: Vector3, width: float, h0: float, h1: float, mat: Material) -> MeshInstance3D :
++	var along: Vector3 = (top - bottom).normalized()
++	var up: Vector3 = Vector3(0.0, -along.z, along.y)
++	var low: Vector3 = bottom + along * 0.5
++	var high: Vector3 = top + along * 0.6
++	var box: BoxMesh = BoxMesh.new()
++	box.size = Vector3(width, h1 - h0, low.distance_to(high))
++	box.material = mat
++	var node: MeshInstance3D = _mp8v_mesh_node(parent, box)
++	node.transform = Transform3D(Basis(Vector3.RIGHT, up, -along), (low + high) * 0.5 + up * (h0 + h1) * 0.5)
++	return node
++
++
++# One of the eight steel sides in the game's escalator mesh, with its own texture, centred on x 0. The leftmost is
++# the only part whose corners all sit at x -11.43 or -10.81. Null when the mesh is not the one expected.
++func _mp8v_steel_mesh(source: MeshInstance3D) -> ArrayMesh :
++	var arrays: Array = source.mesh.surface_get_arrays(0)
++	if arrays.is_empty():
++		return null
++	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
++	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
++	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
++	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
++	var xf: Transform3D = source.global_transform
++	var st: SurfaceTool = SurfaceTool.new()
++	st.begin(Mesh.PRIMITIVE_TRIANGLES)
++	var found: int = 0
++	for i in range(0, indices.size(), 3):
++		var tri: Array[Vector3] = [xf * verts[indices[i]], xf * verts[indices[i + 1]], xf * verts[indices[i + 2]]]
++		if not tri.all(func(w): return absf(absf(w.x + 11.12) - 0.31) < 0.02):
++			continue
++		found += 1
++		for j in 3:
++			st.set_normal((xf.basis * normals[indices[i + j]]).normalized())
++			st.set_uv(uvs[indices[i + j]])
++			st.add_vertex(Vector3((tri[j].x + 11.12) * 0.36 / 0.31, tri[j].y - MP8V_STEEL_DROP, minf(tri[j].z, MP8V_STEEL_FRONT)))
++	if found != 28:
++		return null
++	st.set_material(source.get_active_material(0))
++	return st.commit()
++
++
++# The handrail's middle seen from the side, as (z, y): down the incline, level over the lip, round and back under.
++func _mp8v_rail_line(bottom: Vector3, top: Vector3) -> PackedVector2Array :
++	var along: Vector3 = (top - bottom).normalized()
++	var up: Vector3 = Vector3(0.0, -along.z, along.y) * MP8V_RAIL_HEIGHT
++	var high: Vector3 = top + along * 0.6 + up
++	var low: Vector3 = bottom + up
++	var line: PackedVector2Array = [Vector2(high.z, high.y)]
++	var level: float = 0.12 - MP8V_FLOOR_DROP + MP8V_LOOP_RADIUS * 2.0
++	var slope: float = along.y / along.z
++	var bend: Vector2 = Vector2(low.z + (level - low.y) / slope, level)
++	var before: Vector2 = bend - Vector2(0.8, 0.8 * slope)
++	var centre: Vector2 = Vector2(MP8V_LOOP_END - MP8V_LOOP_RADIUS, level - MP8V_LOOP_RADIUS)
++	var after: Vector2 = Vector2(minf(bend.x + 0.5, centre.x), level)
++	for i in 9:
++		var t: float = i / 8.0
++		line.append(before.lerp(bend, t).lerp(bend.lerp(after, t), t))
++	for i in 15:
++		line.append(centre + Vector2.from_angle(PI * 0.5 - PI * i / 14.0) * MP8V_LOOP_RADIUS)
++	line.append(centre + Vector2(-0.25, -MP8V_LOOP_RADIUS))
++	return line
++
++
++# The line moved towards its inside: down on the incline, to the centre in the loop.
++func _mp8v_inset(line: PackedVector2Array, by: float) -> PackedVector2Array :
++	var out: PackedVector2Array = []
++	for i in line.size():
++		var along: Vector2 = (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]).normalized()
++		out.append(line[i] + Vector2(along.y, -along.x) * by)
++	return out
++
++
++func _mp8v_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void :
++	# Godot's front faces wind clockwise.
++	var front: bool = (b - a).cross(c - a).dot(normal) < 0.0
++	for p in ([a, b, c] if front else [a, c, b]):
++		st.set_normal(normal)
++		st.add_vertex(p)
++
++
++# A bar `width` wide and `thick` deep along the line, its middle `inset` towards the line's inside.
++func _mp8v_band(line: PackedVector2Array, width: float, thick: float, inset: float) -> ArrayMesh :
++	var st: SurfaceTool = SurfaceTool.new()
++	st.begin(Mesh.PRIMITIVE_TRIANGLES)
++	var outer: PackedVector2Array = _mp8v_inset(line, inset - thick * 0.5)
++	var inner: PackedVector2Array = _mp8v_inset(line, inset + thick * 0.5)
++	var w: Vector3 = Vector3(width * 0.5, 0.0, 0.0)
++	for i in line.size() - 1:
++		var out2: Vector2 = ((outer[i] - inner[i]) + (outer[i + 1] - inner[i + 1])).normalized()
++		var out3: Vector3 = Vector3(0.0, out2.y, out2.x)
++		var o0: Vector3 = Vector3(0.0, outer[i].y, outer[i].x)
++		var o1: Vector3 = Vector3(0.0, outer[i + 1].y, outer[i + 1].x)
++		var n0: Vector3 = Vector3(0.0, inner[i].y, inner[i].x)
++		var n1: Vector3 = Vector3(0.0, inner[i + 1].y, inner[i + 1].x)
++		for q in [[o0 - w, o0 + w, o1 + w, o1 - w, out3], [n0 - w, n0 + w, n1 + w, n1 - w, -out3],
++				[o0 - w, o1 - w, n1 - w, n0 - w, Vector3.LEFT], [o0 + w, o1 + w, n1 + w, n0 + w, Vector3.RIGHT]]:
++			_mp8v_tri(st, q[0], q[1], q[2], q[4])
++			_mp8v_tri(st, q[0], q[2], q[3], q[4])
++	return st.commit()
++
++
++# Glass from the rail down into the steel side, filling the loop too: a face for each lane. Their normals lean up,
++# since the arena's light comes from above and glass that faces sideways stays black.
++func _mp8v_glass_mesh(line: PackedVector2Array, bottom: Vector3, top: Vector3) -> ArrayMesh :
++	var along: Vector3 = (top - bottom).normalized()
++	var up: Vector3 = Vector3(0.0, -along.z, along.y)
++	var outline: PackedVector2Array = _mp8v_inset(line, MP8V_RAIL_SIZE.y * 0.5)
++	var low: Vector3 = bottom + along * 0.4 + up * 0.5
++	var high: Vector3 = top + along * 0.6 + up * 0.5
++	outline.append(Vector2(low.z, low.y))
++	outline.append(Vector2(high.z, high.y))
++	var st: SurfaceTool = SurfaceTool.new()
++	st.begin(Mesh.PRIMITIVE_TRIANGLES)
++	var tris: PackedInt32Array = Geometry2D.triangulate_polygon(outline)
++	for side in [-1.0, 1.0]:
++		var normal: Vector3 = (up + Vector3.RIGHT * side * 0.6).normalized()
++		for i in range(0, tris.size(), 3):
++			var q: Array[Vector3] = []
++			for j in 3:
++				q.append(Vector3(side * 0.03, outline[tris[i + j]].y, outline[tris[i + j]].x))
++			# Godot's front faces wind clockwise.
++			if (q[1] - q[0]).cross(q[2] - q[0]).x * side > 0.0:
++				q.reverse()
++			for p in q:
++				st.set_normal(normal)
++				# One texture per 6 along the incline; across it, one spans the loop's top to inside the steel.
++				st.set_uv(Vector2((p - bottom).dot(along) / 6.0, 1.0 - ((p - bottom).dot(up) - 0.6) / 1.6))
++				st.add_vertex(p)
++	st.set_material(_mp8v_glass_material())
++	return st.commit()
++
++
++# Clear glass with grime: a faint film, blotches, and more dirt towards the steel.
++func _mp8v_glass_material() -> StandardMaterial3D :
++	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
++	rng.seed = 8
++	var layers: Array[Image] = []
++	for size in [Vector2i(14, 5), Vector2i(48, 14)]:
++		var noise: Image = Image.create_empty(size.x, size.y, false, Image.FORMAT_L8)
++		for y in size.y:
++			for x in size.x:
++				noise.set_pixel(x, y, Color(1.0, 1.0, 1.0) * rng.randf())
++		noise.resize(192, 48, Image.INTERPOLATE_CUBIC)
++		layers.append(noise)
++	var image: Image = Image.create_empty(192, 48, false, Image.FORMAT_RGBA8)
++	for y in 48:
++		for x in 192:
++			var dirt: float = layers[0].get_pixel(x, y).r * 0.6 + layers[1].get_pixel(x, y).r * 0.4
++			dirt = smoothstep(0.45, 0.85, dirt + 0.3 * pow(y / 47.0, 2.0))
++			var tint: Color = Color(0.55, 0.66, 0.68).lerp(Color(0.40, 0.33, 0.24), dirt)
++			tint.a = lerpf(0.14, 0.62, dirt)
++			image.set_pixel(x, y, tint)
++	image.generate_mipmaps()
++	var mat: StandardMaterial3D = _mp8v_flat(Color.WHITE, 0.25, 0.0)
++	mat.albedo_texture = ImageTexture.create_from_image(image)
++	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
++	# Before the name labels, which are transparent too.
++	mat.render_priority = -1
++	return mat
++
++
++# The platform is one mesh. What it has on the incline, between the lip and the top, is the walls between the game's
++# four escalators, which would show between the steps: those triangles go, the lip and the pit stay.
++func _mp8v_cut_old_walls(platform: MeshInstance3D, bottom: Vector3, top: Vector3) -> int :
++	var arrays: Array = platform.mesh.surface_get_arrays(0)
++	if arrays.is_empty():
++		return 0
++	var along: Vector3 = (top - bottom).normalized()
++	var up: Vector3 = Vector3(0.0, -along.z, along.y)
++	var length: float = bottom.distance_to(top)
++	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
++	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
++	var keep: PackedInt32Array = []
++	for i in range(0, indices.size(), 3):
++		var s: Array[float] = []
++		var h: Array[float] = []
++		var x: Array[float] = []
++		for j in 3:
++			var w: Vector3 = platform.global_transform * verts[indices[i + j]]
++			s.append((w - bottom).dot(along))
++			h.append((w - bottom).dot(up))
++			x.append(absf(w.x))
++		if s.max() >= 0.3 and s.min() <= length + 0.8 and h.max() >= -4.0 and x.min() < 13.0:
++			continue
++		keep.append_array([indices[i], indices[i + 1], indices[i + 2]])
++	arrays[Mesh.ARRAY_INDEX] = keep
++	var mesh: ArrayMesh = ArrayMesh.new()
++	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
++	mesh.surface_set_material(0, platform.mesh.surface_get_material(0))
++	platform.mesh = mesh
++	return (indices.size() - keep.size()) / 3
++
++
++func _mp8v_move_sides(bottom: Vector3, top: Vector3) -> int :
++	var along: Vector3 = (top - bottom).normalized()
++	var up: Vector3 = Vector3(0.0, -along.z, along.y)
++	var length: float = bottom.distance_to(top)
++	var moved: int = 0
++	for node in find_children("*", "MeshInstance3D", true, false):
++		var path: String = String(get_path_to(node)).to_lower()
++		var rock: bool = "quarry rock1" in path
++		if not (rock or "fence1" in path) or node.mesh == null:
++			continue
++		var xf: Transform3D = node.global_transform
++		var back: Transform3D = xf.affine_inverse()
++		var mesh: ArrayMesh = ArrayMesh.new()
++		for k in node.mesh.get_surface_count():
++			var arrays: Array = node.mesh.surface_get_arrays(k)
++			if arrays.is_empty():
++				break
++			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
++			for i in verts.size():
++				var w: Vector3 = xf * verts[i]
++				w.x += signf(w.x) * MP8V_SIDE_SHIFT * smoothstep(6.0, 11.0, absf(w.x))
++				var s: float = (w - bottom).dot(along)
++				var h: float = (w - bottom).dot(up)
++				if rock and absf(w.x) > 8.0 and absf(w.x) < MP8V_SIDE_CLEAR and s > -1.5 and s < length + 1.0 and h > -2.0 and h < 6.0:
++					w.x = signf(w.x) * MP8V_SIDE_CLEAR
++				verts[i] = back * w
++			arrays[Mesh.ARRAY_VERTEX] = verts
++			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
++			mesh.surface_set_material(k, node.mesh.surface_get_material(k))
++		if mesh.get_surface_count() == node.mesh.get_surface_count():
++			node.mesh = mesh
++			moved += 1
++	return moved
++
++
 +# [MP8] Self-screenshots for the `mp8shot` command-line switch: the game saves PNGs itself.
 +# Broadcast by RPC because `countdown_state.expired` is connected only on the server (see _ready).
 +func mp8_shot_rpc() -> void :
@@ -151,7 +484,14 @@ diff --git a/minigames/escalator_pit/scripts/escalator_pit.gd b/minigames/escala
  func _ready() -> void :
  	super._ready()
  
-@@ -177,6 +320,15 @@ func player_disconnected(_network_id: int):
++	# [MP8] Not in _enter_tree(): the children enter the tree after it, and the dividers read their global positions.
++	if _mp8v_eight_lanes:
++		_mp8v_build_dividers()
++
+ 	camera_3d.set_multiplayer_authority(1)
+ 
+ 	if multiplayer.is_server():
+@@ -177,6 +657,15 @@ func player_disconnected(_network_id: int):
  		player_instance.queue_free()
  
  	if multiplayer.is_server():
@@ -167,7 +507,7 @@ diff --git a/minigames/escalator_pit/scripts/escalator_pit.gd b/minigames/escala
  		check_game_end()
  
  
-@@ -195,6 +347,12 @@ func _on_countdown_expired():
+@@ -195,6 +684,12 @@ func _on_countdown_expired():
  		player.set_active_rpc.rpc(true)
  	state_machine.transition_to_rpc.rpc(&"Play")
  

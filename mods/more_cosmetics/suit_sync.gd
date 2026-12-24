@@ -23,3 +23,4 @@ func _process(_delta: float) -> void:
 	var tex: Texture2D = recolor.texture_for(assigner, id, colors[id])
 	if tex != null and mat.albedo_texture != tex:
 		mat.albedo_texture = tex
+		recolor.paint_cutoff_ahead(assigner, id, colors[id])

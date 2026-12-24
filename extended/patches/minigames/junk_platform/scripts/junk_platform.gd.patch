@@ -1,7 +1,7 @@
 diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_platform/scripts/junk_platform.gd
 --- a/minigames/junk_platform/scripts/junk_platform.gd
 +++ b/minigames/junk_platform/scripts/junk_platform.gd
-@@ -30,9 +30,102 @@ var finished: bool = false
+@@ -30,9 +30,105 @@ var finished: bool = false
  
  var player_count: int = 0
  
@@ -85,6 +85,9 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
 +	if not NetworkManager.mp8_dev_args().has("mp8noexpand"):
 +		_mp8_expand_platforms()
 +
++	for platform in platforms:
++		platform.compactor.mp8_warm_fade()
++
 +	if multiplayer.is_server():
 +
 +		countdown_state.countdown_started.connect(_on_countdown_started)
@@ -104,7 +107,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  	camera.current = true
  
  	if multiplayer.is_server():
-@@ -45,6 +138,214 @@ func _ready() -> void :
+@@ -45,6 +141,214 @@ func _ready() -> void :
  		await get_tree().create_timer(1.0).timeout
  		minigame_ready.emit(1)
  
@@ -319,7 +322,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  func fade_in_ambience():
  	for speaker_controller in ambience_speaker_controllers:
  		speaker_controller.speaker.volume_linear = 0
-@@ -71,8 +372,1028 @@ func initialize(_round_number: int, _total_rounds: int, _scores: Dictionary = {}
+@@ -71,8 +375,1028 @@ func initialize(_round_number: int, _total_rounds: int, _scores: Dictionary = {}
  
  	state_machine.transition_to_rpc.rpc(&"Round", {"round": _round_number, "total": _total_rounds})
  
@@ -1348,7 +1351,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  	player_count = PlayerManager.player_presences.size()
  	var spawn_positions: Array[Transform3D]
  	for p in player_spawn_position_node.get_children():
-@@ -127,12 +1448,106 @@ func spawn_players():
+@@ -127,12 +1451,106 @@ func spawn_players():
  		player_scores[network_id] = 0
  
  
@@ -1455,7 +1458,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  	super.player_disconnected(_network_id)
  
  	if not multiplayer.is_server():
-@@ -141,11 +1556,46 @@ func player_disconnected(_network_id: int):
+@@ -141,11 +1559,46 @@ func player_disconnected(_network_id: int):
  	remove_player_rpc.rpc(_network_id)
  	await get_tree().create_timer(1.0).timeout
  
@@ -1502,7 +1505,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  	if finished:
  		return
  
-@@ -172,9 +1622,57 @@ func check_game_end():
+@@ -172,9 +1625,57 @@ func check_game_end():
  	set_effects_visibility_rpc.rpc(false)
  
  
@@ -1560,7 +1563,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  	camera_base.rotation_degrees.y = _rotation
  	visuals_base.rotation_degrees.y = _rotation
  	for i in platforms:
-@@ -204,6 +1702,25 @@ func remove_player_rpc(_network_id: int):
+@@ -204,6 +1705,11 @@ func remove_player_rpc(_network_id: int):
  func _on_countdown_expired():
  	super._on_countdown_expired()
  
@@ -1569,13 +1572,13 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
 +		_mp8_game_on_countdown_expired_tail()
 +		return
 +
-+	for player in players.values():
-+		player.set_active_rpc.rpc(true)
-+
-+	junk_handler.set_active(true)
-+
-+	state_machine.transition_to_rpc.rpc(&"Play")
-+
+ 	for player in players.values():
+ 		player.set_active_rpc.rpc(true)
+ 
+@@ -211,6 +1717,47 @@ func _on_countdown_expired():
+ 
+ 	state_machine.transition_to_rpc.rpc(&"Play")
+ 
 +	# [MP8] `mp8shot` screenshots at 3, 12 and 25 s. Broadcast: `expired` is connected only on the server,
 +	# and each player's camera can only be checked on their own machine.
 +	NetworkManager.mp8_rpc(self, &"mp8_shot_rpc")
@@ -1583,13 +1586,13 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
 +# The game's _on_countdown_expired after its super call, for a mixed room.
 +func _mp8_game_on_countdown_expired_tail():
 +
- 	for player in players.values():
- 		player.set_active_rpc.rpc(true)
- 
-@@ -211,6 +1728,33 @@ func _on_countdown_expired():
- 
- 	state_machine.transition_to_rpc.rpc(&"Play")
- 
++	for player in players.values():
++		player.set_active_rpc.rpc(true)
++
++	junk_handler.set_active(true)
++
++	state_machine.transition_to_rpc.rpc(&"Play")
++
 +
 +func mp8_shot_rpc() -> void :
 +	_mp8_shot(3.0)
@@ -1620,7 +1623,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform.gd b/minigames/junk_p
  func _on_player_died(_network_id: int):
  
  	if active_players.has(_network_id):
-@@ -235,3 +1779,174 @@ func _on_player_fallen(last_hit_by_network_id: int):
+@@ -235,3 +1782,174 @@ func _on_player_fallen(last_hit_by_network_id: int):
  			players[last_hit_by_network_id].trigger_achievement_rpc.rpc()
  
  	pass

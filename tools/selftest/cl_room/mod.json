@@ -1,0 +1,1 @@
+{ "id": "cl_room", "name": "Couch lobby room render", "version": "0.0.1", "entry": "main.gd", "priority": 1000 }

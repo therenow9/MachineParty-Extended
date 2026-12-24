@@ -13,7 +13,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +# [MP8] The mod's tag. It travels as "mp8" in each player's join data (multiplayer_backend.gd), never in
 +# Globals.game_version, which stays vanilla's so vanilla players can join. Keep it short: the main menu
 +# corner shows mp8_full_version(), and the refusal texts cut a version past 18 characters.
-+const MP8_VERSION_TAG: String = "mp-extended-1.3.5"
++const MP8_VERSION_TAG: String = "mp-extended-1.4"
 +# [MP8] build_mpml_mod.ps1 -TestBuild compiles this line as true; the shipped build reads no dev switch.
 +const MP8_TEST_BUILD: bool = false
 +
@@ -115,7 +115,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  
  signal backend_ready()
  signal on_server_created()
-@@ -43,13 +131,618 @@ signal player_removed_from_join_queue(network_id)
+@@ -43,13 +131,679 @@ signal player_removed_from_join_queue(network_id)
  func _ready() -> void :
  
  	var args = Array(OS.get_cmdline_args())
@@ -344,8 +344,8 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +	var game_side := {"players": h.players.duplicate(), "assigners": h.customization_assigners.duplicate(),
 +		"nametags": h.nametags.duplicate(), "cam": cam.position if cam else Vector3.ZERO}
 +
-+	# The stock slots' poses are baked into each Armature with different offsets, so none moves: all 4
-+	# are copied and shifted as a second row, which inherits the same offsets.
++	# The stock slots' poses are baked into each Armature with different offsets: all 4 are copied and
++	# shifted as a second row, which inherits the same offsets.
 +	for j in range(MAX_PLAYERS - n):
 +
 +		var src_slot = h.players[j % n]
@@ -362,17 +362,15 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +		var dup = src_slot.duplicate()
 +		dup.name = "MP8Slot%d" % (n + j)
 +		parent.add_child(dup)
-+		dup.position = src_slot.position + MP8_ROW2_OFFSET
-+		if j % n == 1:
-+			dup.position += MP8_ROW2_SEAT6_NUDGE
++		dup.position = src_slot.position + MP8_ONLINE_SEATS[n + j]
 +		dup.visible = false
 +
 +		h.players.append(dup)
 +		h.customization_assigners.append(dup.get_node(rel_a))
 +		h.nametags.append(dup.get_node(rel_t))
 +
-+	# The chairs are copied with the same shift, so the second row sits as the first does.
-+	_mp8_clone_chairs(parent, MP8_ROW2_OFFSET, {"chair_001": MP8_ROW2_SEAT6_NUDGE})
++	_mp8_clone_chairs(parent, MP8_ONLINE_SEATS)
++	mp8_spread_lobby(game_side["players"], MP8_ONLINE_SEATS, true)
 +
 +	# The second row is nearer the camera; pull it back a little.
 +	if cam:
@@ -380,7 +378,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +		cam.position = Vector3(before.x, before.y * 1.08, before.z * 1.22)
 +		print("[MP8] camera %s -> %s" % [str(before), str(cam.position)])
 +
-+	print("[MP8] lobby slots: %d -> %d (second row offset %s)" % [n, h.players.size(), str(MP8_ROW2_OFFSET)])
++	print("[MP8] lobby slots: %d -> %d" % [n, h.players.size()])
 +	h.set_meta("mp8_lobby", {"extended": true, "game": game_side, "cam_node": cam,
 +		"chairs": parent.get_parent().get_node_or_null("lobby environment1/MP8ChairRow"),
 +		"ext": {"players": h.players.duplicate(), "assigners": h.customization_assigners.duplicate(),
@@ -393,19 +391,43 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +		_mp8_dump_slots(h, "after 4 s")
 +
 +
-+# The second row's offset from the stock slots: larger z is nearer the camera (lower on screen),
-+# larger x further right.
-+const MP8_ROW2_OFFSET := Vector3(0.6, 0.0, 5.2)
++# The 8-seat lobby room, on the couch and online: the game's room drawn out to fill the picture and widened, its
++# seats spread over it. Each list has seats 1-8, then the fallen chair and its copy: the shift from the scene's own
++# seat, its chair's too, that it uses or copies (5-8 copy 1-4); larger z is nearer the camera. Placed so that nobody
++# sits within 0.6 m of another's body or chair, and on the couch most heads show between two players' columns.
++const MP8_COUCH_SEATS: Array[Vector3] = [
++	Vector3(-1.3, 0.0, 0.0), Vector3(0.34, 0.0, 0.0), Vector3(1.8, 0.0, 0.0), Vector3(3.4, 0.0, 0.0),
++	Vector3(-1.8, 0.0, 5.5), Vector3(-1.75, 0.0, 6.6), Vector3(-0.2, 0.0, 5.6), Vector3(0.8, 0.0, 5.8),
++	Vector3(3.05, 0.0, -0.85), Vector3(0.65, 0.0, -7.25),
++]
++# Closer together: Better Couch Lobby's outfit rows and Polaroids stand at both sides of the online room, and every
++# name tag stays clear of them.
++const MP8_ONLINE_SEATS: Array[Vector3] = [
++	Vector3(-0.68, 0.0, 0.0), Vector3(-0.43, 0.0, 0.0), Vector3(1.45, 0.0, 0.0), Vector3(2.65, 0.0, 0.0),
++	Vector3(-0.5, 0.0, 5.5), Vector3(-1.65, 0.0, 6.6), Vector3(-0.42, 0.0, 5.6), Vector3(-0.1, 0.0, 5.8),
++	Vector3(2.15, 0.0, -1.05), Vector3(0.65, 0.0, -7.25),
++]
++# The chairs of the scene's seats 1-4, and the fallen one.
++const MP8_SEAT_CHAIRS: Array[String] = ["chair_003", "chair_001", "chair_002", "chair_007"]
++const MP8_FALLEN_CHAIR := "chair_012"
++# Where the front edge of the walls, floor and ceiling sits, past the camera's view, and how far out each side goes.
++const MP8_ROOM_FRONT := 17.5
++const MP8_ROOM_WIDEN := 1.8
 +
-+# Seat 6 copies seat 2, and seat 2's chair (chair_001), shifted, stands where seat 3's crossed legs
-+# reach: seat 6 and its chair sit this much further toward the camera, where seat 3's leg bones
-+# clear the chair by 0.27 m.
-+const MP8_ROW2_SEAT6_NUDGE := Vector3(0.0, 0.0, 1.2)
++
++# A chair's shift: the scene's own (row 0) or its copy (row 1).
++static func mp8_chair_shift(shifts: Array[Vector3], chair: String, row: int) -> Vector3:
++	if chair == MP8_FALLEN_CHAIR:
++		return shifts[MAX_PLAYERS + row]
++	return shifts[MP8_SEAT_CHAIRS.find(chair) + row * MP8_SEAT_CHAIRS.size()]
 +
 +
-+# Copies the scene's visible decorative chairs, shifted by offset, so each second-row seat has its chair.
-+# nudge: a chair's name to a further shift for its copy alone.
-+func _mp8_clone_chairs(parent, offset: Vector3, nudge: Dictionary = {}) -> void :
++static func mp8_is_lobby_chair(node: Node) -> bool:
++	return node is Node3D and (String(node.name) == MP8_FALLEN_CHAIR or MP8_SEAT_CHAIRS.has(String(node.name)))
++
++
++# Copies the scene's chairs, so each second-row seat has its own. Before mp8_spread_lobby moves the originals.
++func _mp8_clone_chairs(parent, shifts: Array[Vector3]) -> void :
 +
 +	var env = parent.get_parent().get_node_or_null("lobby environment1")
 +	if env == null:
@@ -419,23 +441,61 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +	holder.name = "MP8ChairRow"
 +	env.add_child(holder)
 +
-+	var cloned: int = 0
 +	for c in env.get_children():
-+		if c == holder:
-+			continue
-+		if not (c is Node3D) or not c.visible:
-+			continue
-+		if not String(c.name).to_lower().begins_with("chair"):
++		if not mp8_is_lobby_chair(c):
 +			continue
 +		var d = c.duplicate()
 +		d.name = "MP8" + String(c.name)
 +		holder.add_child(d)
 +		d.transform = c.transform
-+		d.position = c.position + offset + nudge.get(String(c.name), Vector3.ZERO)
-+		d.visible = true
-+		cloned += 1
++		d.position = c.position + mp8_chair_shift(shifts, String(c.name), 1)
 +
-+	print("[MP8] copied %d chairs, offset %s" % [cloned, str(offset)])
++	print("[MP8] copied %d chairs" % holder.get_child_count())
++
++
++# Puts the scene's own 4 seats, its chairs and the room's shape in the 8-seat layout, or back as the game has them
++# (a mixed room). Each node keeps its place in the game as meta, so either way can run twice.
++func mp8_spread_lobby(seats: Array, shifts: Array[Vector3], spread: bool) -> void:
++	for i in seats.size():
++		_mp8_shift_from_stock(seats[i], shifts[i], spread)
++	var env = seats[0].get_parent().get_parent().get_node_or_null("lobby environment1")
++	if env == null:
++		return
++	for c in env.get_children():
++		if mp8_is_lobby_chair(c):
++			_mp8_shift_from_stock(c, mp8_chair_shift(shifts, String(c.name), 0), spread)
++	var walls = env.get_node_or_null("walls2")
++	if not (walls is MeshInstance3D and walls.mesh is ArrayMesh):
++		print("[MP8] the lobby's walls2 not found, the room keeps its size")
++		return
++	if not walls.has_meta("mp8_stock"):
++		walls.set_meta("mp8_stock", walls.mesh)
++	walls.mesh = mp8_room_mesh(walls.get_meta("mp8_stock")) if spread else walls.get_meta("mp8_stock")
++
++
++static func _mp8_shift_from_stock(node: Node3D, shift: Vector3, spread: bool) -> void:
++	if not node.has_meta("mp8_stock"):
++		node.set_meta("mp8_stock", node.position)
++	node.position = node.get_meta("mp8_stock") + (shift if spread else Vector3.ZERO)
++
++
++# The room's one mesh (walls, floor, ceiling) with only its outer edges moved. Scaling the node instead would bring
++# the back wall forward, over seat 2's chair.
++static func mp8_room_mesh(room: ArrayMesh) -> ArrayMesh:
++	var edge: Vector3 = room.get_aabb().end
++	var out := ArrayMesh.new()
++	for s in room.get_surface_count():
++		var arrays := room.surface_get_arrays(s)
++		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
++		for i in points.size():
++			if points[i].z > edge.z - 0.05:
++				points[i].z = MP8_ROOM_FRONT
++			if absf(points[i].x) > edge.x - 0.1:
++				points[i].x += signf(points[i].x) * MP8_ROOM_WIDEN
++		arrays[Mesh.ARRAY_VERTEX] = points
++		out.add_surface_from_arrays(room.surface_get_primitive_type(s), arrays)
++		out.surface_set_material(s, room.surface_get_material(s))
++	return out
 +
 +
 +# The seat map a lobby's host sends. An Extended room has 8 seats; a mixed room the game's 4, anyone
@@ -458,8 +518,8 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +	return out
 +
 +
-+# A lobby shows the game's 4 slots while its seat map has the game's 4 seats (a mixed room), and the
-+# second row otherwise. Every peer follows the map the host sent, so all agree. The handler gets the game's
++# A lobby shows the game's 4 slots in the game's room while its seat map has the game's 4 seats (a mixed room),
++# and the 8-seat room otherwise. Every peer follows the map the host sent, so all agree. The handler gets the game's
 +# arrays back, since its update_player_list() indexes them by seat.
 +func mp8_lobby_layout(h, extended: bool) -> void:
 +	if not is_instance_valid(h) or not h.has_meta("mp8_lobby"):
@@ -477,9 +537,10 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
 +			slot.visible = false
 +	if is_instance_valid(m["chairs"]):
 +		m["chairs"].visible = extended
++	mp8_spread_lobby(m["game"]["players"], MP8_ONLINE_SEATS, extended)
 +	if is_instance_valid(m["cam_node"]):
 +		m["cam_node"].position = side["cam"]
-+	print("[MP8] lobby layout: %s" % ("the second row" if extended else "the game's 4 slots, a mixed room"))
++	print("[MP8] lobby layout: %s" % ("the 8-seat room" if extended else "the game's 4 slots, a mixed room"))
 +
 +
 +func _mp8_dump_slots(h, tag: String) -> void :
@@ -736,7 +797,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  func is_active() -> bool:
  
  	if not multiplayer:
-@@ -81,6 +774,16 @@ func set_game_scene(_game_scene: PackedScene):
+@@ -81,6 +835,16 @@ func set_game_scene(_game_scene: PackedScene):
  
  func create_backend():
  
@@ -753,7 +814,7 @@ diff --git a/modules/multiplayer/network_manager.gd b/modules/multiplayer/networ
  	if active_backend:
  
  		active_backend.free()
-@@ -269,3 +972,430 @@ func remove_player_rpc(_network_id: int):
+@@ -269,3 +1033,430 @@ func remove_player_rpc(_network_id: int):
  		var player_info = active_backend.connected_players[_network_id]
  		active_backend.disconnected_players[_network_id] = player_info
  		active_backend.connected_players.erase(_network_id)

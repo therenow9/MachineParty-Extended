@@ -6,7 +6,7 @@ extends Node
 # steps; with Overtime
 # installed too, that mp8_support refused and Overtime runs as itself.
 
-const TAG := "mp-extended-1.3.5"
+const TAG := "mp-extended-1.4"
 const HUNTER := "res://minigames/duck_hunt/components/hunter_player/hunter_player.tscn"
 const INTERMISSION := "res://minigames/intermission_new/intermission_new.tscn"
 const WHEAT_FIELD := "res://minigames/cutscene_test/cutscene_test.tscn"
@@ -238,7 +238,7 @@ func _mounted(log_text: String, nm: Node) -> void:
 		["host on 8 Player Support 0.9", "v2.1.2+mp8-0.9", [TAG, "mp8-0.9"]],
 		["host on Extended 1.0", "v2.1.2+mp8-1.0", [TAG, "mp8-1.0"]],
 		["host on Extended 1.1.2", "v2.1.2+mp-extended-1.1.2", [TAG, "mp-extended-1.1.2"]],
-		["host on a later Extended", "v2.1.2+mp-extended-1.4", [TAG, "mp-extended-1.4"]],
+		["host on a later Extended", "v2.1.2+mp-extended-1.5", [TAG, "mp-extended-1.5"]],
 	]
 	for d in dialogs:
 		nm.set("_mp8_host_version", d[1])
@@ -1726,14 +1726,20 @@ func _lobby_layout_rows(nm: Node) -> void:
 	var env := Node3D.new()
 	env.name = "lobby environment1"
 	root.add_child(env)
-	var chair := Node3D.new()
-	chair.name = "chair1"
-	env.add_child(chair)
-	# Seat 2's chair in the lobby scene: its copy, seat 6's, takes a further nudge.
+	# Seat 2's chair in the lobby scene, the fallen one, and the room's mesh.
 	var chair2 := Node3D.new()
 	chair2.name = "chair_001"
 	env.add_child(chair2)
 	chair2.position = Vector3(-1.0, 0.8, 0.4)
+	var fallen := Node3D.new()
+	fallen.name = "chair_012"
+	env.add_child(fallen)
+	var walls := MeshInstance3D.new()
+	walls.name = "walls2"
+	var box := ArrayMesh.new()
+	box.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().get_mesh_arrays())
+	walls.mesh = box
+	env.add_child(walls)
 	var slots := Node3D.new()
 	root.add_child(slots)
 	var h: Node = hs.new()
@@ -1755,21 +1761,35 @@ func _lobby_layout_rows(nm: Node) -> void:
 	ok("lobby layout: extended to 8 slots, a chair row and the camera moved", h.get("players").size() == 8 and chairs != null and ext_cam != Vector3(0, 2, 6),
 		[h.get("players").size(), chairs != null, ext_cam])
 	var consts: Dictionary = nm.get_script().get_script_constant_map()
-	var row2: Vector3 = consts.get("MP8_ROW2_OFFSET", Vector3.INF)
-	var nudge: Vector3 = consts.get("MP8_ROW2_SEAT6_NUDGE", Vector3.INF)
-	var copy6: Node3D = chairs.get_node_or_null("MP8chair_001") if chairs else null
-	var copy1: Node3D = chairs.get_node_or_null("MP8chair1") if chairs else null
-	ok("lobby layout: seat 6 and its chair's copy at the row offset plus the nudge, the other chair at the offset",
-		h.get("players")[5].position.is_equal_approx(row2 + nudge) and copy6 != null and copy6.position.is_equal_approx(chair2.position + row2 + nudge)
-		and copy1 != null and copy1.position.is_equal_approx(row2) and h.get("players")[4].position.is_equal_approx(row2),
-		[h.get("players")[5].position, copy6.position if copy6 else null, copy1.position if copy1 else null, row2, nudge])
-	# The nudge finds seat 2's chair by name, and a missing name leaves it where it was without an error.
-	var scene: PackedScene = load("res://scenes/lobby/lobby_scene.tscn")
-	var authored: Node = scene.instantiate() if scene else null
-	var named: Node = authored.find_child("chair_001", true, false) if authored else null
-	ok("lobby layout: the online lobby scene has a shown chair_001 in lobby environment1",
-		named is Node3D and named.visible and named.get_parent().name == "lobby environment1", authored.get_path_to(named) if named else null)
-	if authored:
+	var shifts: Array = consts.get("MP8_ONLINE_SEATS", [])
+	if shifts.size() != 10:
+		ok("lobby layout: online shifts for 8 seats and 2 fallen chairs", false, shifts)
+		root.free()
+		return
+	var spread := func() -> Array:
+		var off := []
+		for i in 8:
+			if not h.get("players")[i].position.is_equal_approx(shifts[i]):
+				off.append("seat %d" % (i + 1))
+		for c in [[chair2, Vector3(-1.0, 0.8, 0.4) + shifts[1]], [chairs.get_node_or_null("MP8chair_001"), Vector3(-1.0, 0.8, 0.4) + shifts[5]],
+				[fallen, shifts[8]], [chairs.get_node_or_null("MP8chair_012"), shifts[9]]]:
+			if c[0] == null or not c[0].position.is_equal_approx(c[1]):
+				off.append(str(c[0]))
+		var size: AABB = walls.mesh.get_aabb()
+		if not is_equal_approx(size.end.z, consts["MP8_ROOM_FRONT"]) or not is_equal_approx(size.end.x, 0.5 + consts["MP8_ROOM_WIDEN"]) or not is_equal_approx(size.position.z, -0.5):
+			off.append("the room %s" % size)
+		return off
+	ok("lobby layout: every seat, its chair and the fallen one at their shifts, the room drawn out and widened", spread.call().is_empty(), spread.call())
+	# The layout finds the chairs and the room by name; a name the game changed would stay where it was without an error.
+	for path in ["res://scenes/lobby/lobby_scene.tscn", "res://scenes/local_lobby/local_lobby.tscn"]:
+		var authored: Node = (load(path) as PackedScene).instantiate()
+		var place: Node = authored.find_child("lobby environment1", true, false)
+		var shown: Array = place.get_children().filter(func(c): return c.visible and String(c.name).begins_with("chair")).map(func(c): return String(c.name)) if place else []
+		var known: Array = consts["MP8_SEAT_CHAIRS"] + [consts["MP8_FALLEN_CHAIR"]]
+		shown.sort()
+		known.sort()
+		var mesh_node: Node = place.get_node_or_null("walls2") if place else null
+		ok("lobby layout: %s shows exactly the five chairs the layout names, and walls2" % path.get_file(), shown == known and mesh_node is MeshInstance3D and mesh_node.mesh is ArrayMesh, [shown, mesh_node])
 		authored.free()
 	h.get("players")[5].visible = true
 	nm.call("mp8_lobby_layout", h, false)
@@ -1778,9 +1798,13 @@ func _lobby_layout_rows(nm: Node) -> void:
 	var clone: Node3D = slots.get_child(5) if slots.get_child_count() > 5 else null
 	ok("lobby layout, a mixed room: the copied slots hidden, the chair row hidden, the camera back",
 		clone != null and not clone.visible and chairs != null and not chairs.visible and cam.position == Vector3(0, 2, 6), [clone != null and clone.visible, chairs != null and chairs.visible, cam.position])
+	ok("lobby layout, a mixed room: the game's seats, chairs and room as the game has them",
+		game_slots.all(func(s): return s.position == Vector3.ZERO) and chair2.position == Vector3(-1.0, 0.8, 0.4) and fallen.position == Vector3.ZERO and walls.mesh == box,
+		[game_slots.map(func(s): return s.position), chair2.position, fallen.position, walls.mesh.get_aabb()])
 	nm.call("mp8_lobby_layout", h, true)
 	ok("lobby layout, Extended again: 8 slots, the chair row shown, the camera moved", h.get("players").size() == 8 and chairs.visible and cam.position == ext_cam,
 		[h.get("players").size(), chairs.visible, cam.position])
+	ok("lobby layout, Extended again: the seats, chairs and room spread as before, not twice", spread.call().is_empty(), spread.call())
 	root.free()
 
 const GUARDED := ["spine_breaker", "train_race", "burn_recycle", "duck_hunt", "dvd_roomba", "forklift_certified",

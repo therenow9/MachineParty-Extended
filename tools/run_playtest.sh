@@ -9,7 +9,7 @@
 #   tools/run_playtest.sh remove       remove both, then report what changed in the saves folder
 #   tools/run_playtest.sh copy <dir> [--local]
 #                                      only make the playtest's Offline Bots in <dir>/offline_bots, for the headless check
-#   tools/run_playtest.sh launch <Minigame> [--split | --local] [--bots N] [--overtime=fork|stock|mp8|none] [--compat] [--auto N [--drop S] [--stall S] [--grace S]] [--record <file.avi|file.png> [--fps N]] [--resolution WxH] [--look hi] [--difficulty easy|normal|hard] [--extra <mod dir>]... [--shot <id>]
+#   tools/run_playtest.sh launch <Minigame> [--split | --local] [--bots N] [--overtime=fork|stock|mp8|none] [--compat] [--auto N [--drop S] [--stall S] [--grace S]] [--record <file.avi|file.png> [--fps N]] [--resolution WxH] [--look hi] [--difficulty easy|normal|hard] [--extra <mod dir>]... [--without <our mod id>]... [--shot <id>]
 #                                      start the game windowed straight into <Minigame> (a Globals.MinigameIdentifier
 #                                      name, any case): the first pad to press A in the lobby is the owner, bots fill
 #                                      the other seats, everyone in a random outfit with no hat twice, the minigame
@@ -43,6 +43,8 @@
 #                                      Offline Bots config is neither read for it nor changed.
 #                                      --extra <mod dir>: also install that mod for the run (repeatable), such as
 #                                      tools/selftest/perf_probe (PERF_PROBE=inventory|ablate in the environment).
+#                                      --without <id>: leave our mods/<id> out (repeatable): with --overtime=none and all
+#                                      three left out, the game alone under the same bots.
 #                                      --shot <id>: a trailer take: installs
 #                                      tools/trailer_cast with that shot of its trailer.json, so every seat is the cast,
 #                                      the music bus is muted and the shot's camera, HUD and choreography run; its event
@@ -192,9 +194,9 @@ case "${1:-}" in
   launch)
     shift
     minigame="${1:-}"
-    [[ "$minigame" =~ ^[A-Za-z0-9_]+$ ]] || die "usage: $0 launch <Minigame> [--split | --local] [--bots N] [--overtime=fork|stock|mp8|none] [--compat] [--auto N [--drop S] [--stall S] [--grace S]] [--record <file.avi|file.png> [--fps N]] [--resolution WxH] [--look hi] [--difficulty easy|normal|hard] [--extra <mod dir>]... [--shot <id>]"
+    [[ "$minigame" =~ ^[A-Za-z0-9_]+$ ]] || die "usage: $0 launch <Minigame> [--split | --local] [--bots N] [--overtime=fork|stock|mp8|none] [--compat] [--auto N [--drop S] [--stall S] [--grace S]] [--record <file.avi|file.png> [--fps N]] [--resolution WxH] [--look hi] [--difficulty easy|normal|hard] [--extra <mod dir>]... [--without <our mod id>]... [--shot <id>]"
     shift
-    mode=split bots=7 ot=fork mp8= compat=() extra=() res=() auto= drop= stall= grace= auto_set= drop_set= stall_set= grace_set= record= fps= look= difficulty= shot= shot_log=
+    mode=split bots=7 ot=fork mp8= compat=() extra=() without=() res=() auto= drop= stall= grace= auto_set= drop_set= stall_set= grace_set= record= fps= look= difficulty= shot= shot_log=
     while [ $# -gt 0 ]; do
       case "$1" in
         --split) mode=split ;;
@@ -212,6 +214,7 @@ case "${1:-}" in
         --fps) fps="${2:-}"; [ $# -gt 1 ] && shift; [[ "$fps" =~ ^[1-9][0-9]*$ ]] || die "--fps: frames a second, not '$fps'" ;;
         --resolution) [[ "${2:-}" =~ ^[0-9]+x[0-9]+$ ]] || die "--resolution: WxH, not '${2:-}'"; res=("--resolution=$2"); shift ;;
         --extra) [ -f "${2:-}/mod.json" ] || die "--extra: not a mod folder: '${2:-}'"; extra+=("$2"); shift ;;
+        --without) [ -f "$REPO/mods/${2:-}/mod.json" ] || die "--without: not one of our mods: '${2:-}'"; without+=("--without=$2"); shift ;;
         --difficulty) difficulty="${2:-}"; [ $# -gt 1 ] && shift; [[ "$difficulty" =~ ^(easy|normal|hard)$ ]] || die "--difficulty: easy, normal or hard, not '$difficulty'" ;;
         --shot) shot="${2:-}"; [ $# -gt 1 ] && shift; [ -n "$shot" ] || die "--shot: a shot id from tools/trailer_cast/trailer.json" ;;
         *) die "launch: unknown option $1" ;;
@@ -285,7 +288,7 @@ case "${1:-}" in
     echo "launch: $minigame, $mode, $bots bots${difficulty:+ ($difficulty)}, overtime $ot${fork:+ ($fork)}${mp8:+ ($mp8)}${compat[*]:+, compat set}"
     MP_LAUNCH="minigame=$minigame;mode=$mode;bots=$bots${auto:+;auto=$auto}${drop:+;drop=$drop}${stall:+;stall=$stall}${grace:+;grace=$grace}${look:+;look=$look}${difficulty:+;difficulty=$difficulty}${MP_LAUNCH_EXTRA:+;$MP_LAUNCH_EXTRA}" MP_OVERTIME_FORK="$fork" MP_MP8_BUILD="$mp8" \
       MP_TRAILER_SHOT="$shot" MP_TRAILER_LOG="$shot_log" MP_WINDOW_FOCUS="${MP_WINDOW_FOCUS:-$([ -n "$auto" ] && echo none || echo keep)}" \
-      bash "$REPO/tools/run_selftest.sh" cl_playtest --windowed --play ${record:+"--movie=$record"} ${fps:+"--movie-fps=$fps"} "${res[@]}" "${ot_flags[@]}" "${compat[@]}" "$scratch/offline_bots" "${extra[@]}"
+      bash "$REPO/tools/run_selftest.sh" cl_playtest --windowed --play ${record:+"--movie=$record"} ${fps:+"--movie-fps=$fps"} "${res[@]}" "${ot_flags[@]}" "${compat[@]}" "${without[@]}" "$scratch/offline_bots" "${extra[@]}"
     rc=$?
     csv="$(find "$perf_dir" -maxdepth 1 -name '*.csv' -newer "$scratch/started" | sort | tail -1)"
     if [ -n "$csv" ] && [ -f "$REPO/tools/perf_summary.py" ]; then

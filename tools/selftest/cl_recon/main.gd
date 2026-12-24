@@ -142,23 +142,10 @@ func _contacts(lobby: Node) -> void:
 				if inside or d < 0.25:
 					say("  %s bone %s %s: chair %s, inside box %s, segment to chair %.3f" % [model.name, skel.get_bone_name(bi), _v(a), c["name"], inside, d])
 
-# Extended's second row as built, then as the online lobby builds it (its offset and seat 6's nudge, less the
-# couch lobby's, read from both scripts), each seat moved with its own chair, then measured: the least clearance
-# from any seated leg to a chair not its own or to another seated body. The online camera is not used.
-const ROW2 := [4, 5, 6, 7]
-
-func _cases(lobby: Node) -> Array:
-	var net: Dictionary = NetworkManager.get_script().get_script_constant_map()
-	var loc: Dictionary = lobby.get_script().get_script_constant_map()
-	var keys := ["MP8_ROW2_OFFSET", "MP8_ROW2_SEAT6_NUDGE"]
-	var local_keys := ["MP8_LOCAL_ROW2_OFFSET", "MP8_LOCAL_SEAT6_NUDGE"]
-	var out: Array = [{"id": "as_built", "moves": {}}]
-	if keys.all(func(k): return net.has(k)) and local_keys.all(func(k): return loc.has(k)):
-		out.append({"id": "online_row", "row2": net["MP8_ROW2_OFFSET"] - loc["MP8_LOCAL_ROW2_OFFSET"],
-			"moves": {5: net["MP8_ROW2_SEAT6_NUDGE"] - loc["MP8_LOCAL_SEAT6_NUDGE"]}})
-	else:
-		say("online_row skipped: this build has no seat 6 nudge constants")
-	return out
+# Extended's 8 couch seats as built, measured: the least clearance from any seated leg to a chair not its own or to
+# another seated body.
+func _cases() -> Array:
+	return [{"id": "as_built", "moves": {}}]
 
 func _what_if(lobby: Node) -> void:
 	say("
@@ -171,11 +158,8 @@ func _what_if(lobby: Node) -> void:
 	var own := {}
 	for i in seats.size():
 		own[i] = _own_chair(lobby, seats[i])
-	for w in _cases(lobby):
+	for w in _cases():
 		var moves: Dictionary = w.get("moves", {}).duplicate()
-		if w.has("row2"):
-			for i in ROW2:
-				moves[i] = w["row2"] + moves.get(i, Vector3.ZERO)
 		for i in moves:
 			seats[i].position += moves[i]
 			if own[i]:
@@ -185,7 +169,7 @@ func _what_if(lobby: Node) -> void:
 		say("WHATIF %s: least clearance %.3f m (%s)" % [w["id"], r["min"], r["worst"]])
 		for line in r["close"]:
 			say("  " + line)
-		if DisplayServer.get_name() != "headless" and not String(w["id"]).begins_with("online_row"):
+		if DisplayServer.get_name() != "headless":
 			await _shot_as("whatif_" + w["id"])
 		for i in moves:
 			seats[i].position -= moves[i]

@@ -60,7 +60,9 @@ func _run() -> void:
 	_assigner(a)
 	await _gib()
 	await _tile()
+	await _paint_all_ahead(a)
 	_recolor_functions(a)
+	await _paint_ahead(a)
 	await _suit_sync(a)
 	await _hands(player, "chisel")
 	var hunter = load(HUNTER_SCENE).instantiate()
@@ -213,6 +215,118 @@ func _recolor_functions(a) -> void:
 	ok("real suit recolors", tex != null and tex.get_size() == a.suit_texture_red.get_size(), "%d ms, %s" % [ms, tex.get_size() if tex else null])
 	t0 = Time.get_ticks_msec()
 	ok("second call is cached", r.texture_for(a, "xc_orange", c.COLORS["xc_orange"]) == tex and Time.get_ticks_msec() - t0 < 5)
+
+# Every color's full suit is painted off the main thread once a character exists, so no pick waits for one.
+func _paint_all_ahead(a) -> void:
+	say("step: full suits painted ahead")
+	var r = api.recolor
+	var red: Texture2D = a.suit_texture_red
+	var blue: Texture2D = a.suit_texture_blue
+	var key := func(id: String) -> String:
+		return "%d:%d:%s" % [red.get_instance_id(), blue.get_instance_id(), id]
+	var ids: Array = c.COLORS.keys()
+	var t0 := Time.get_ticks_msec()
+	while not ids.all(func(id): return r._cache.has(key.call(id))) and Time.get_ticks_msec() - t0 < 15000:
+		await get_tree().process_frame
+	var missing := ids.filter(func(id): return r._cache.get(key.call(id)) == null)
+	ok("every color's full suit is painted without being asked for", missing.is_empty(), "%d ms, missing %s" % [Time.get_ticks_msec() - t0, missing])
+	a.use_cutoff_textures = false
+	var slow := []
+	var wrong := []
+	for id in ids:
+		var t := Time.get_ticks_usec()
+		var tex: Texture2D = r.texture_for(a, id, c.COLORS[id])
+		var ms := (Time.get_ticks_usec() - t) / 1000.0
+		if ms >= 5.0:
+			slow.append("%s %.0f ms" % [id, ms])
+		if tex == null or tex.get_image().get_data() != r.recolor(red.get_image(), blue.get_image(), c.COLORS[id]).get_data():
+			wrong.append(id)
+	ok("asking for any of them then takes under 5 ms", slow.is_empty(), slow)
+	ok("painted ahead, they are the same suits", wrong.is_empty(), wrong)
+	ok("the source textures are held, so none is painted again", "_sources" in r and r._sources.get(red) == blue)
+
+	# All seven just queued, and the last asked for at once: it comes back finished, and the queue ends clean.
+	var own = r.get_script().new()
+	if not own.has_method("paint_full_ahead"):
+		ok("asked for while still queued, it is the finished suit", false, "no paint_full_ahead")
+		return
+	own.paint_full_ahead(a, c.COLORS)
+	var last: String = ids[-1]
+	var job = own._painting.get(key.call(last))
+	var waiting: bool = job != null and not job.started
+	t0 = Time.get_ticks_msec()
+	var got: Texture2D = own.texture_for(a, last, c.COLORS[last])
+	var took := Time.get_ticks_msec() - t0
+	ok("asked for while still queued, it is the finished suit", got != null
+		and got.get_image().get_data() == r.recolor(red.get_image(), blue.get_image(), c.COLORS[last]).get_data(),
+		"%d ms, still waiting %s" % [took, waiting])
+	while not own._painting.is_empty() and Time.get_ticks_msec() - t0 < 15000:
+		await get_tree().process_frame
+	ok("the queue ends with every suit and that one unchanged", own._painting.is_empty() and own._cache.size() == ids.size()
+		and own.texture_for(a, last, c.COLORS[last]) == got, own._cache.size())
+
+	# Let go of in the middle of a paint, as when the game is closed.
+	own = r.get_script().new()
+	own.paint_full_ahead(a, c.COLORS)
+	var jobs: Array = own._painting.values()
+	t0 = Time.get_ticks_msec()
+	while not jobs[0].started and Time.get_ticks_msec() - t0 < 5000:
+		OS.delay_msec(1)
+	OS.delay_msec(20)   # past its look at unwanted
+	var midway: bool = jobs[0].started and jobs[0].img == null
+	# The running paint holds the object, and the ones still queued find it gone.
+	var held := weakref(own)
+	own = null
+	var alive: bool = midway and held.get_ref() != null
+	t0 = Time.get_ticks_msec()
+	while held.get_ref() != null and Time.get_ticks_msec() - t0 < 15000:
+		await get_tree().process_frame
+	ok("let go of while painting, it lives until the running paint is done", alive and held.get_ref() == null and jobs[0].img != null,
+		"%d ms, midway %s, alive %s, painted %d" % [Time.get_ticks_msec() - t0, midway, alive, jobs.filter(func(j): return j.img != null).size()])
+
+# A color worn on the full suit gets its torso-cut-off suit too, before a minigame asks for it.
+func _paint_ahead(a) -> void:
+	say("step: cutoff suits painted ahead")
+	var r = api.recolor
+	var cut_key := func(id: String) -> String:
+		return "%d:%d:%s" % [a.suit_texture_cutoff_red.get_instance_id(), a.suit_texture_cutoff_blue.get_instance_id(), id]
+	a.use_cutoff_textures = false
+	# The saved outfit's color is on a character already, so its cutoff suit may be painted, or being painted.
+	var free: Array = c.COLORS.keys().filter(func(id): return not (r._cache.has(cut_key.call(id)) or r._painting.has(cut_key.call(id))))
+	var one: String = free[0]
+	var two: String = free[1]
+	a.assign_suit_color(one)
+	await frames(2)
+	var t0 := Time.get_ticks_msec()
+	while not r._cache.has(cut_key.call(one)) and Time.get_ticks_msec() - t0 < 5000:
+		await get_tree().process_frame
+	ok("a worn color's cutoff suit is painted without being asked for", r._cache.get(cut_key.call(one)) != null,
+		"%s, %d ms" % [one, Time.get_ticks_msec() - t0])
+	a.use_cutoff_textures = true
+	t0 = Time.get_ticks_msec()
+	var tex: Texture2D = r.texture_for(a, one, c.COLORS[one])
+	var ms := Time.get_ticks_msec() - t0
+	var want: Image = r.recolor(a.suit_texture_cutoff_red.get_image(), a.suit_texture_cutoff_blue.get_image(), c.COLORS[one])
+	ok("asking for it then paints nothing", ms < 20, "%d ms" % ms)
+	ok("painted ahead, it is the same suit", tex != null and tex.get_image().get_data() == want.get_data())
+	# Asked for while the other thread is still on it: waited for, not painted twice and not lost.
+	a.use_cutoff_textures = false
+	var able: bool = r.has_method("paint_cutoff_ahead")
+	if able:
+		r.paint_cutoff_ahead(a, two, c.COLORS[two])
+	var busy: bool = able and r._painting.has(cut_key.call(two))
+	# Not a frame waited, so its deferred finish can't run first.
+	while busy and not r._painting[cut_key.call(two)].started and Time.get_ticks_msec() - t0 < 5000:
+		OS.delay_msec(1)
+	a.use_cutoff_textures = true
+	tex = r.texture_for(a, two, c.COLORS[two])
+	want = r.recolor(a.suit_texture_cutoff_red.get_image(), a.suit_texture_cutoff_blue.get_image(), c.COLORS[two])
+	ok("asked for while being painted, it is the finished suit", busy and tex != null and tex.get_image().get_data() == want.get_data(), "%s, busy %s" % [two, busy])
+	await frames(3)
+	ok("and it stays that one texture", able and r._painting.is_empty() and r.texture_for(a, two, c.COLORS[two]) == tex)
+	a.use_cutoff_textures = false
+	a.assign_suit_color("red")
+	await frames(2)
 
 func _suit_sync(a) -> void:
 	say("step: suit sync")

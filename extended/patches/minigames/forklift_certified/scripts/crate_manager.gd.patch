@@ -18,7 +18,7 @@ diff --git a/minigames/forklift_certified/scripts/crate_manager.gd b/minigames/f
  func _physics_process(_delta: float) -> void :
  
  	if not multiplayer.is_server():
-@@ -23,6 +33,61 @@ func _physics_process(_delta: float) -> void :
+@@ -23,6 +33,63 @@ func _physics_process(_delta: float) -> void :
  
  func spawn_crates(amount: int):
  
@@ -46,6 +46,8 @@ diff --git a/minigames/forklift_certified/scripts/crate_manager.gd b/minigames/f
 +	var target_size: int = mini(amount, mp8_crate_cap)
 +	var points: PackedVector2Array
 +
++	var box: Vector2 = mp8_spawn_region.size if mp8_spawn_region.has_area() else Vector2.ONE * size * 2.0
++
 +	# [MP8] Bounded retries that keep the best attempt: it exits as soon as there are enough points, as
 +	# vanilla does, and when there never are, the round starts with fewer crates instead of hanging.
 +	var attempts: int = 0
@@ -58,13 +60,13 @@ diff --git a/minigames/forklift_certified/scripts/crate_manager.gd b/minigames/f
 +			points = got
 +
 +	if points.size() < target_size:
-+		push_warning("[MP8] Forklift Certified: %d attempts found only %d points (wanted %d); starting with %d crates. Half extent %.1f, min spacing %.1f" % [
-+			attempts, points.size(), target_size, points.size(), 6.0, spawn_radius
++		push_warning("[MP8] Forklift Certified: %d attempts found only %d points (wanted %d); starting with %d crates. Box %.1fx%.1f, min spacing %.1f" % [
++			attempts, points.size(), target_size, points.size(), box.x, box.y, spawn_radius
 +		])
 +		target_size = points.size()
 +
-+	print("[MP8] Forklift Certified: %d crates (box %.0fx%.0f, min spacing %.1f, %d attempts)" % [
-+		target_size, 12.0, 12.0, spawn_radius, attempts
++	print("[MP8] Forklift Certified: %d crates (box %.1fx%.1f, min spacing %.1f, %d attempts)" % [
++		target_size, box.x, box.y, spawn_radius, attempts
 +	])
 +
 +	var counter: int = 0

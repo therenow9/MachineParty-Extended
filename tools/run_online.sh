@@ -14,9 +14,11 @@
 #                cl and extcl are van and ext with mods/couch_lobby (Better Couch Lobby's online outfits)
 #   --restyle    peer I picks that outfit in the lobby, that many seconds after joining (the host: after the last
 #                peer joined, so every other peer joined on its first outfit). Checked: every
-#                peer with couch_lobby has it on peer I's player at the match's first load, every other peer the
-#                outfit peer I joined in (or the pick, if it joined after the pick and the host has couch_lobby,
-#                whose view the game's join data carries), and no peer sent an outfit to a peer without couch_lobby
+#                peer with couch_lobby has it on peer I's player at the match's first load. A peer without it has
+#                the pick too when the host has couch_lobby (the host passes it on, or the game's join data carries
+#                the host's view), on its last lobby line's slot as well; under a vanilla host, the outfit peer I
+#                joined in. No peer sent an outfit to a peer without couch_lobby, and only the host passed one on,
+#                only to such peers
 #   --outfit     peer I joins in that outfit (the game's join data, which every peer reads; no mod needed).
 #                Not checked: each peer's OUTFITS lines show what its lobby slots and its match hold
 #   --hold       the host waits that many seconds more once everyone is seated, before it starts
@@ -44,6 +46,9 @@
 #                or one of the compatibility set), with the environment the runner was given
 #   NP_JAM=1     in the environment: the host stages one caught player emptying their plate in Table Manners (and
 #                at 6 or more a second who is shot); every peer of an all-Extended room must show the same
+#   NP_RESTYLE_BURST=<name>:<count>  in the environment: the --restyle peer of that name first makes <count>
+#                picks one frame apart (alternating red and blue suits), then its --restyle pick, which the
+#                checks below hold every peer to; the run fails unless that peer made every pick of the burst
 #   --dhold=S    Debris Platforms with no fall or collapse for S seconds, so cubes pile up as in a long round
 #                (the host's upload under a full pool); give --cap enough room
 #   MP_GAME_ARGS extra arguments for every peer's game, space-separated (Extended's dev switches, which only
@@ -435,6 +440,10 @@ for i in "${!roles[@]}"; do
     [ -n "$to" ] || continue
     [[ "${role_of[$to]:-?}" == *cl ]] && echo "PASS p$i sent its outfit to $to (${role_of[$to]})" || fail "p$i sent its outfit to $to, a ${role_of[$to]:-unknown} peer without couch_lobby"
   done < <(grep -o '\[CouchLobby\] outfit sent to [0-9]*' "$out/p${i}_stdout.txt" | grep -o '[0-9]*$')
+  while read -r to; do
+    [ -n "$to" ] || continue
+    [ "$i" = 0 ] && [[ "${role_of[$to]:-?}" != *cl ]] && echo "PASS the host passed the room's outfits on to $to (${role_of[$to]:-unknown})" || fail "p$i passed the room's outfits on to $to (${role_of[$to]:-unknown}); only the host may, only to a peer without couch_lobby"
+  done < <(grep -o '\[CouchLobby\] room outfits relayed to [0-9]*' "$out/p${i}_stdout.txt" | grep -o '[0-9]*$')
 done
 for i in "${!restyle[@]}"; do
   want="${restyle[$i]%@*}"
@@ -447,15 +456,27 @@ for i in "${!restyle[@]}"; do
     jid="$(grep -o ' ME [0-9]*' "$out/p${j}_result.txt" | head -1 | cut -d' ' -f3)"
     if [[ "${roles[$j]}" == *cl ]]; then
       [ "$seen" = "$want" ] && echo "PASS p$j's match has p$i's picked outfit ($want)" || fail "p$j's match has p$i as '${seen:-nothing}', not the picked $want"
-    elif [ "$i" != 0 ] && [[ "${roles[0]}" == *cl ]] && [ -n "$at_pick" ] && [ -n "$jid" ] && ! grep -q " $jid:" <<< "$at_pick"; then
-      # A peer without the mod that joins after a joiner's pick gets the host's view of the room in the game's own
-      # join data. The host picks only after the last join.
-      [ "$seen" = "$want" ] && echo "PASS p$j (${roles[$j]}), joining after the pick, has it from the host's join data ($want)" || fail "p$j (${roles[$j]}) joined after p$i's pick but has '${seen:-nothing}', not the host's $want"
+    elif [[ "${roles[0]}" == *cl ]]; then
+      # A host with the mod passes picks on to a peer without it; one that joins after a joiner's pick gets the
+      # host's view of the room in the game's own join data. The host picks only after the last join.
+      how="passed on by the host"
+      [ "$i" != 0 ] && [ -n "$at_pick" ] && [ -n "$jid" ] && ! grep -q " $jid:" <<< "$at_pick" && how="joining after the pick, from the host's join data"
+      [ "$seen" = "$want" ] && echo "PASS p$j (${roles[$j]}) has p$i's pick at the match, $how ($want)" || fail "p$j (${roles[$j]}) has p$i as '${seen:-nothing}' at the match, not the pick $want ($how)"
+      # Its lobby redrew the slot: the last lobby line has the pick, and the slot shows its hat.
+      last_lobby="$(grep -o ' OUTFITS lobby .*' "$out/p${j}_result.txt" | tail -1)"
+      grep -qF " $id:$want[${want%%,*}]" <<< "$last_lobby" && echo "PASS p$j (${roles[$j]})'s lobby slot shows p$i's pick ($want)" || fail "p$j (${roles[$j]})'s last lobby line doesn't show p$i's pick $want:$last_lobby"
     else
       [ -n "$seen" ] && [ "$seen" != "$want" ] && echo "PASS p$j (${roles[$j]}) keeps p$i's join outfit ($seen)" || fail "p$j (${roles[$j]}) has p$i as '${seen:-nothing}'; expected the join outfit"
     fi
   done
 done
+# A misspelt name or count would leave the burst out and the final pick's checks green without it.
+if [ -n "${NP_RESTYLE_BURST:-}" ]; then
+  bc="${NP_RESTYLE_BURST##*:}"
+  [[ "$bc" =~ ^[1-9][0-9]*$ ]] && grep -qE " RESTYLE_BURST picked=$bc of $bc\r?$" "$out"/p*_result.txt 2>/dev/null \
+    && echo "PASS ${NP_RESTYLE_BURST%%:*} made all $bc picks of the burst" \
+    || fail "NP_RESTYLE_BURST=$NP_RESTYLE_BURST: no peer made every pick of it ($(grep -ho ' RESTYLE_BURST .*' "$out"/p*_result.txt 2>/dev/null | head -1))"
+fi
 
 after="$(md5sum "$SAVES"/*.save "$SAVES"/*.json 2>/dev/null)"
 [ "$before" = "$after" ] || { fail "a save of the owner's changed:"; diff <(echo "$before") <(echo "$after"); }

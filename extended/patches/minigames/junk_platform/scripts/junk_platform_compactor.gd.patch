@@ -26,7 +26,7 @@ diff --git a/minigames/junk_platform/scripts/junk_platform_compactor.gd b/miniga
  	var t = create_tween()
  	t.tween_property(visual, "position", Vector3(visual.position.x, 1.355, visual.position.z), 0.1)
  	speaker_slam.pitch_scale = randf_range(0.97, 1.03)
-@@ -20,7 +38,150 @@ func slam():
+@@ -20,7 +38,193 @@ func slam():
  	cam_shaker.force_stop_shake()
  	cam_shaker.play_shake()
  
@@ -41,25 +41,68 @@ diff --git a/minigames/junk_platform/scripts/junk_platform_compactor.gd b/miniga
 +# the view; then they are kept for the round. The living are checked every MP8_FADE_CHECK.
 +const MP8_COVER_MEASURE: float = 1.5
 +const MP8_FADE_CHECK: float = 0.1
++# The height `slam()` drives the press to, under its parent, and the frames its see-through copy is drawn for.
++const MP8_SLAM_Y: float = 1.355
++const MP8_WARM_FRAMES: int = 3
 +
 +var _mp8_fade_tween: Tween = null
 +
-+func _mp8_fade() -> void :
++# The opacity a slammed press fades to in this room; 1 where it stays solid.
++func _mp8_fade_opacity() -> float :
 +	if not (GameManager.local_game or PlayerManager.player_presences.size() > 4):
-+		return
++		return 1.0
 +	var opacity: float = MP8_FADE_OPACITY
 +	for a in NetworkManager.mp8_dev_args():
 +		var s: String = String(a)
 +		if s.begins_with("mp8junkfade=") and s.substr(12).is_valid_float():
 +			opacity = clampf(float(s.substr(12)), 0.0, 1.0)
-+	if opacity >= 1.0:
-+		return
-+	# compactor1 and compactor4 draw nothing themselves (layers 0): their child `compactor flipped` is the
-+	# press on screen. The sparks keep their full strength.
++	return opacity
++
++# compactor1 and compactor4 draw nothing themselves (layers 0): their child `compactor flipped` is the
++# press on screen. The sparks keep their full strength.
++func _mp8_fade_meshes() -> Array :
 +	var geo: Array = []
 +	for g in find_children("*", "GeometryInstance3D", true, false) + [self]:
 +		if not g is GPUParticles3D:
 +			geo.append(g)
++	return geo
++
++# [MP8] The graphics driver compiles a see-through press's shaders in the first frame that draws one, which
++# can freeze the game for a second or two. So a see-through copy of the press is drawn where it lands for
++# the minigame's first frames, behind the overlay's black and before the round card's sound. A copy,
++# because the press carries the kill area and players can already be spawning online.
++func mp8_warm_fade() -> void :
++	var opacity: float = _mp8_fade_opacity()
++	if opacity >= 1.0:
++		return
++	var holder := Node3D.new()
++	holder.name = "MP8WarmPress"
++	visual.get_parent().add_child(holder, true)
++	holder.transform = visual.transform
++	holder.position.y = MP8_SLAM_Y
++	for g in _mp8_fade_meshes():
++		if not g is MeshInstance3D or g.layers == 0 or not g.visible:
++			continue
++		var copy := MeshInstance3D.new()
++		copy.mesh = g.mesh
++		for i in g.get_surface_override_material_count():
++			copy.set_surface_override_material(i, g.get_surface_override_material(i))
++		copy.material_override = g.material_override
++		copy.layers = g.layers
++		copy.cast_shadow = g.cast_shadow
++		copy.transparency = 1.0 - opacity
++		holder.add_child(copy)
++		copy.transform = visual.global_transform.affine_inverse() * g.global_transform
++	# Not frame_post_draw: it never comes while the window is minimised.
++	for i in MP8_WARM_FRAMES:
++		await get_tree().process_frame
++	holder.queue_free()
++
++func _mp8_fade() -> void :
++	var opacity: float = _mp8_fade_opacity()
++	if opacity >= 1.0:
++		return
++	var geo: Array = _mp8_fade_meshes()
 +	var covered: Dictionary = {}
 +	var faded: bool = false
 +	var clear_since: float = -1.0

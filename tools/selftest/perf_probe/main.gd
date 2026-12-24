@@ -14,6 +14,8 @@ extends Node
 #                          root3d, omni_paraboloid and omni_shadows each applied alone
 #   PERF_PROBE=timeline    from the load, one line a second: frame median and max, the tiles' visible and shadow
 #                          draw calls (sum and largest), the state, flashlights on, the players' mean distance apart
+#   PERF_PROBE=hitch       every frame over 50 ms by wall clock, the round card's lag behind its sound, and the worst
+#                          frame after each compactor slam (hitch.gd, whose header has PERF_HITCH's switches)
 # PERF_START_S=<s> starts any mode that many seconds after the load instead of 12.
 # PERF_BASE=a+b+... is applied in every ablate window, baselines included, so PERF_ABLATE's steps are measured inside
 # that scene (Knife at the Office's freeze, cluster, spread, flashlights). A PERF_ABLATE step may itself be a+b.
@@ -46,10 +48,11 @@ var _vps: Array = []
 var _shadow: Array = []
 var _base: Array = []
 var _tl_t := 0.0
+var _hitch: Node = null
 var _tl_frames: Array = []
 var _tl_tiles: Array = []
 
-func _mod_ready(_loader) -> void:
+func _mod_ready(loader) -> void:
 	process_priority = 1000
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_mode = OS.get_environment("PERF_PROBE")
@@ -62,6 +65,13 @@ func _mod_ready(_loader) -> void:
 	_dir = OS.get_environment("TEMP").path_join("machine-party-tests/perf_probe")
 	DirAccess.make_dir_recursive_absolute(_dir)
 	get_tree().node_added.connect(_on_node_added)
+	if _mode == "hitch":
+		set_process(false)
+		_hitch = loader.compile(loader.dir_of("perf_probe").path_join("hitch.gd")).new()
+		_hitch.cosmetics = loader.registry("more_cosmetics")
+		add_child(_hitch)
+		var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
+		_hitch.open(_dir.path_join("%s_hitch%s.txt" % [stamp, OS.get_environment("PERF_TAG")]), Array(OS.get_environment("PERF_HITCH").split("+", false)))
 
 func say(msg: String) -> void:
 	if _out != null:
@@ -69,6 +79,10 @@ func say(msg: String) -> void:
 		_out.flush()
 
 func _on_node_added(node: Node) -> void:
+	if _hitch != null:
+		if node is Minigame:
+			_hitch.minigame_added(node)
+		return
 	if node is SubViewport:
 		_measure(node)
 	if node is Minigame and node != _mg:

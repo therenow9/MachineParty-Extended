@@ -94,6 +94,7 @@ func _on_assigner(assigner: Node) -> void:
 		assigner.add_child(sync)
 	sync.recolor = recolor
 	sync.colors = catalog.COLORS
+	recolor.paint_full_ahead(assigner, catalog.COLORS)
 
 func _on_hands_player(player: Node) -> void:
 	var sync := player.get_node_or_null(HANDS_SYNC_NAME)

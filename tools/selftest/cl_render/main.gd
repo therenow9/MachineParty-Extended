@@ -10,7 +10,7 @@ extends Node
 const LOBBY := "res://scenes/local_lobby/local_lobby.tscn"
 const WALL_X := 6.517
 const FRONT_Z := 10.877
-# Overtime's online lobby: MP8_ROW2_OFFSET and the camera scale in _mp8_extend_lobby.
+# a_upstream is Overtime's online lobby: its second row's offset and camera scale.
 const RENDERS := [
 	{"name": "a_upstream", "offset": Vector3(0.6, 0.0, 5.2), "cam_y": 1.08, "cam_z": 1.22},
 	{"name": "b_inside_walls", "offset": Vector3(0.6, 0.0, 4.2), "cam_y": 1.08, "cam_z": 1.22},

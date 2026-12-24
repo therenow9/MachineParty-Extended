@@ -2,14 +2,14 @@
 
 [![Eight players in the wheat field, in More Cosmetics' hats and glasses, under the Machine Party: Extended logo](images/thumb_1280.jpg)](https://youtu.be/rwQyxxX0Bdo)
 
-### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.5/Machine-Party-Extended-1.3.5.zip) (7.4 MB)
-### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.3.5/Machine-Party-Extended-1.3.5-with-GameCube.zip) (7.5 MB)
+### [⬇ Download Machine Party: Extended](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.4.0/Machine-Party-Extended-1.4.0.zip) (7.4 MB)
+### [⬇ Download with GameCube Controller Support](https://github.com/therenow9/MachineParty-Extended/releases/download/v1.4.0/Machine-Party-Extended-1.4.0-with-GameCube.zip) (7.6 MB)
 
 **[▶ Watch the trailer](https://youtu.be/rwQyxxX0Bdo)** · **[How every minigame scores](https://therenow9.github.io/machine-party-scoring/)**
 
 [All downloads](https://github.com/therenow9/MachineParty-Extended/releases/latest), including each mod on its own.
 
-Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.3.5,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
+Up to 8 players in Machine Party, on one couch or online, with fixes aimed at local split-screen play. **Version 1.4.0,** built for [MachinePartyModLoader](https://github.com/Krunk-theduck/MachinePartyModLoader) (MPML).
 
 It comes with [Better Couch Lobby](mods/README.md#better-couch-lobby) and [More Cosmetics](mods/README.md#more-cosmetics), so you don't need to install either one separately. Each is also on Nexus Mods on its own: [Better Couch Lobby](https://www.nexusmods.com/machineparty/mods/15), [More Cosmetics](https://www.nexusmods.com/machineparty/mods/16). [Offline Bots](#playing-with-bots) isn't included, but it's fully supported: add bots to a couch game, or try Extended with nobody else around.
 
@@ -29,8 +29,8 @@ AI assisted: written with Claude (Anthropic's AI model) under my direction and t
 
 - **All 15 minigames at up to 8 players:** [the full list](#the-minigames) of what changes in each is below. With 1 to 4 players, on the couch or online, every minigame plays as in the game.
 - **Layouts for 5 or 6 players,** not only for 8: [Debris Platforms](#debris-platforms) has six decks, [Firearm Factory](#firearm-factory) six workbenches and [Table Manners](#table-manners) six places, three a side. On the couch the split screen is 3 columns at 5 or 6 players, and 4 at 7 or 8.
-- **An outfit picker in the online lobby,** from the Better Couch Lobby it comes with: your character large at the top left with hat, glasses and suit rows under it, everyone else's down the right, so a big room needn't wear the same thing twice. Players with Better Couch Lobby see each change at once; players without it see the outfit you joined in, or the one you wore when someone last joined the room if the host has Better Couch Lobby.
-- **8 seats in the local lobby,** with seats 5–8 in a second row behind the original four, and eight player cards side by side along the bottom.
+- **An outfit picker in the online lobby,** from the Better Couch Lobby it comes with: your character large at the top left with hat, glasses and suit rows under it, everyone else's down the right, so a big room needn't wear the same thing twice. Players with Better Couch Lobby see each change at once; players without it see them a moment later when the host has Better Couch Lobby, and otherwise the outfit you joined in.
+- **8 seats in the local lobby,** in a wider room that fills the screen, and eight player cards side by side along the bottom.
 - **An 8-slot session intro.** With 5 to 8 players, every player's tube goes into its own socket and every name lights on its own bar.
 - **The wheat field with 5 to 8 players.** Players 5 to 8 start in a second row, in the gaps, so everyone stays in view.
 - **A cleaner split-screen HUD.** No device list, and at 5 to 8 in Chisel Gauntlet, The Filter and Inside Job each screen's tag is just the player's name.
@@ -109,7 +109,8 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 
 - **8 bays at 5 to 8 players,** one each: the game's four, and four at the middle of the edges.
 - **A bigger yard at 5 to 8.** The warehouse grows 1.3 times in width and depth, and the camera pulls back. The bays, forklifts and crates keep their size. 2 to 4 players keep the game's yard.
-- **Crates:** as many as in the game, two per player up to 10, placed in the free space in the middle.
+- **Every counter is in front of its bay, facing the camera,** with bigger digits at 5 to 8.
+- **Crates:** as many as in the game, two per player up to 10, placed in the free space in the middle, clear of the counters.
 - **Scoring:** the game's own at one player per bay.
 
 ### Inside Job
@@ -182,7 +183,8 @@ Each change is measured against the game's own minigame, and applies at 5 to 8 p
 ### Wrong Way
 
 - **Eight lanes at 5 to 8 players,** in one room: narrow strips either side of the game's lanes, with the screens split per lane.
-- **Climbers run with their arms free at 5 to 8.** The narrow strips have no handrails. 2 to 4 players keep the handrails and the grip.
+- **A divider between every two lanes at 5 to 8:** the game's steel side, a black handrail in the game's style, and dirty glass between them. The rail is knee-high, so nobody is hidden behind it.
+- **Climbers run with their arms free at 5 to 8:** the low rails are out of their reach. 2 to 4 players keep the game's handrails and the grip.
 - **Unchanged:** the escalators' speed.
 - **Scoring:** the game's own.
 
@@ -202,9 +204,19 @@ To check it loaded, look for `mp8_support: [READY]` in the game log; if it doesn
 
 ## Online play
 
-Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.3.5`); a player on another version is refused, and the game says which versions differ, so update together.
+Machine Party: Extended players need the same version as each other. The main menu shows it after the game version in the bottom corner (`v2.1.2+mp-extended-1.4`); a player on another version is refused, and the game says which versions differ, so update together.
 
 Players without the mod can join a Machine Party: Extended room, and Extended players a room without it, while it has 4 players or fewer. Rooms of 5 to 8 need Extended for everyone. While anyone in the room lacks Extended, every minigame plays as the game's own (apart from Extended's fixes for five of the game's own bugs), the lobby has the game's 4 seats, and a 5th player is refused. A player joining or leaving counts from the next minigame.
+
+## Known limitations
+
+Most of these come from mixed lobbies, where some players have Extended and some play the vanilla game. Extended is built to work with vanilla players in lobbies of up to 4, but for the best experience we highly recommend that everyone installs it, even with 4 players or fewer.
+
+- **5 to 8 players need Extended for everyone.** While anyone in the room lacks it, the room holds 4 and a 5th player is refused.
+- **Extended's improvements at 4 players or fewer need it too.** A player without it sees the vanilla game, and some fixes, such as the coach's gun jamming in Table Manners, are off for the whole room until everyone has Extended.
+- **Players without the mod can't see the new cosmetics.** They see More Cosmetics' items as no hat, no glasses and a blue suit, so to them everyone in one of the mod's suit colours is blue. The game's own hats, glasses and colours show as usual, the Rubik's cube included.
+- **When a vanilla player hosts, vanilla players, the host included, see your outfit as you joined.** Changes you make in the online lobby's outfit picker reach them only through a host with the mod. Players with the mod see every change either way.
+- **When an Extended player hosts, vanilla players do see outfit changes,** a moment later, but each change puts their controller's cursor back on the lobby's Back button.
 
 ## Known issues
 

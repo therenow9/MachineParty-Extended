@@ -108,7 +108,7 @@ func _mod_ready(loader) -> void:
 
 # The main menu applies the saved display settings on its _ready (options_handler.apply_settings), after
 # _mod_ready, so the window is placed once the menu is up and again in the lobby. Position is in the
-# pixels of the screen left of the primary (window_place's rule), the ones run_online.sh's ddagrab crops.
+# pixels of the screen left of the primary, or of the primary without one: the ones run_online.sh's ddagrab crops.
 func _place_window() -> void:
 	var xy := String(cfg["window"]).split(",")
 	var screen := _left_screen()
@@ -271,6 +271,17 @@ func _restyle() -> void:
 	var spec := String(cfg["restyle"]).split("@")
 	await get_tree().create_timer(float(spec[1]) if spec.size() > 1 else 1.0).timeout
 	var api = _loader.registry("couch_lobby").get("outfit")
+	# NP_RESTYLE_BURST=<name>:<count>: that peer first steps through the suits one frame apart, faster than any
+	# held direction on the picker, so the checks of the final pick show a burst settles on its last pick.
+	var burst := OS.get_environment("NP_RESTYLE_BURST").split(":")
+	if burst.size() == 2 and burst[0] == String(cfg.get("name", "")):
+		var o := Array(spec[0].split(","))
+		var picked := 0
+		for n in int(burst[1]):
+			if api != null and api.set_outfit([o[0], o[1], ["red", "blue"][n % 2]], true):
+				picked += 1
+			await get_tree().process_frame
+		say("RESTYLE_BURST picked=%d of %s" % [picked, burst[1]])
 	var done: bool = api != null and api.set_outfit(Array(spec[0].split(",")), true)
 	say("RESTYLE %s ok=%s" % [spec[0], done])
 

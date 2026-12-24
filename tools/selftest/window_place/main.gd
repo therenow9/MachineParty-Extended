@@ -1,6 +1,7 @@
 extends Node
 # Dev-only, installed by the runners for every windowed run: keeps the game's window on the nearest screen
 # starting left of the primary, at its height, found on each run, so it stays off the owner's main screen.
+# A PC with none on that side gets the nearest screen to the right.
 #   MP_WINDOW_SCREEN=primary  stay on the primary screen
 #   MP_WINDOW_KEEP_SIZE=1     the runner was given --resolution: the window keeps its size
 #   MP_WINDOW_FOCUS=none      unattended: the window can't take focus back, and the game keeps reading input
@@ -36,6 +37,7 @@ func _find_target() -> int:
 	# edges can't be matched: the nearest screen starting left of the primary, at its height, is the one.
 	var p := Rect2i(DisplayServer.screen_get_position(primary), DisplayServer.screen_get_size(primary))
 	var best := -1
+	var right := -1
 	var rects := []
 	for s in DisplayServer.get_screen_count():
 		var at := DisplayServer.screen_get_position(s)
@@ -43,8 +45,14 @@ func _find_target() -> int:
 		if s != primary and at.x < p.position.x and at.y < p.end.y \
 				and (best < 0 or at.x > DisplayServer.screen_get_position(best).x):
 			best = s
+		elif s != primary and at.x >= p.end.x and at.y < p.end.y \
+				and (right < 0 or at.x < DisplayServer.screen_get_position(right).x):
+			right = s
+	if best < 0 and right >= 0:
+		say("no screen left of the primary; using the nearest to its right (screen %d of %s)" % [right, ", ".join(rects)])
+		return right
 	if best < 0:
-		say("WARN no screen left of the primary; staying on it (screen %d of %s)" % [primary, ", ".join(rects)])
+		say("WARN no other screen beside the primary; staying on it (screen %d of %s)" % [primary, ", ".join(rects)])
 		return primary
 	return best
 

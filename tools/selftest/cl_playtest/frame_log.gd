@@ -1,8 +1,9 @@
 extends Node
 
 # The launch lane's frame log: one CSV row per wall-clock second, with every frame's time in the last column,
-# so tools/perf_summary.py computes exact percentiles. A frame's time is its _process delta (the time
-# between frames as the game sees it). Lines starting with # are the setup and match notes.
+# so tools/perf_summary.py computes exact percentiles. A frame's time is the wall clock between
+# two _process calls: the delta Godot passes is capped at 8 physics steps (about 150 ms), so it hides a long freeze.
+# Lines starting with # are the setup and match notes.
 # Runs while the game is paused (the pause menu) and after every other node of the frame (priority).
 # render_cpu_ms and gpu_ms sum every measured viewport's render time (the window's and each SubViewport's, so a
 # split screen's tiles count); the server reports a frame a few frames late, and headless reports 0.
@@ -17,6 +18,7 @@ var _file: FileAccess
 var _start_usec := 0
 var _window_usec := 0
 var _frames: Array = []
+var _frame_usec := 0
 var _process_sum := 0.0
 var _physics_sum := 0.0
 var _render_cpu_sum := 0.0
@@ -39,6 +41,7 @@ func open(file_path: String, header: Array) -> bool:
 	_file.flush()
 	_start_usec = Time.get_ticks_usec()
 	_window_usec = _start_usec
+	_frame_usec = _start_usec
 	_measure(get_tree().root)
 	for v in get_tree().root.find_children("*", "SubViewport", true, false):
 		_measure(v)
@@ -69,10 +72,12 @@ func close() -> void:
 	_file.close()
 	_file = null
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if _file == null:
 		return
-	_frames.append(delta * 1000.0)
+	var now := Time.get_ticks_usec()
+	_frames.append((now - _frame_usec) / 1000.0)
+	_frame_usec = now
 	_process_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	_physics_sum += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 	for v in _viewports:

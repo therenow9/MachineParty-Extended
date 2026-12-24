@@ -2087,6 +2087,40 @@ func _online_sync(dir: String) -> void:
 	ok("the overlay leaves the others and adds no one", room[3]["customization"] == ["tophat", "", "blue"] and not room.has(9), room.keys())
 	(picks[2] as Array)[0] = "beer_hat"
 	ok("the overlay writes a copy", room[2]["customization"][0] == "hard_hat")
+	# The host passes picks on to the connected peers whose join data lacks the key: never itself (not among its
+	# peers), never an Offline Bots bot (in the list under 800001 up, no peer).
+	var mixed := {1: {k: S.PROTOCOL}, 2: {"name": "V"}, 3: {k: S.PROTOCOL}, 4: {k: S.PROTOCOL + 1}, 5: {k: str(S.PROTOCOL)},
+		800001: {"peer_id": 800001, "is_bot": true}}
+	var plain: Array = S.vanilla_peers(mixed, [2, 3, 4, 5])
+	plain.sort()
+	ok("the relay goes to every player without the mod, not to the host or a bot", plain == [2, 4, 5], plain)
+	ok("the relay leaves out the host even without the key", S.vanilla_peers({1: {}, 3: {k: S.PROTOCOL}}, [3]).is_empty())
+	ok("no relay in an empty room", S.vanilla_peers({}, []).is_empty())
+	# The relay calls the backend's own list RPC by name: ENet's connect_to_server, else Steam's list call.
+	var steam: Script = load("res://modules/multiplayer/backends/steam_backend.gd")
+	var enet: Script = load("res://modules/multiplayer/backends/enet_backend.gd")
+	var names := func(sc: Script) -> Array:
+		var out := []
+		while sc != null:
+			for m in sc.get_script_method_list():
+				out.append(str(m["name"]))
+			sc = sc.get_base_script()
+		return out
+	var list_args := -1
+	for m in steam.get_script_method_list():
+		if m["name"] == "send_connected_player_data_rpc":
+			list_args = (m["args"] as Array).size()
+	var rpc_of := func(sc: Script, method: String):
+		var all: Dictionary = sc.get_rpc_config()
+		for key in all:
+			if str(key) == method:
+				return all[key]
+		return {}
+	var steam_rpc = rpc_of.call(steam, "send_connected_player_data_rpc")
+	var enet_rpc = rpc_of.call(enet, "connect_to_server")
+	ok("Steam's backend has no connect_to_server, so the relay takes its list call", not names.call(steam).has("connect_to_server"))
+	ok("Steam's list call is the host's alone, one argument", steam_rpc is Dictionary and steam_rpc.get("rpc_mode") == MultiplayerAPI.RPC_MODE_AUTHORITY and list_args == 1, [steam_rpc, list_args])
+	ok("ENet's connect_to_server is the host's alone", enet_rpc is Dictionary and enet_rpc.get("rpc_mode") == MultiplayerAPI.RPC_MODE_AUTHORITY, enet_rpc)
 	var rpcs = S.get_rpc_config()
 	var cfg = rpcs.values()[0] if rpcs is Dictionary and rpcs.size() == 1 else null
 	ok("PROTOCOL %d's RPC table: _outfit_rpc alone, any peer, remote, reliable" % S.PROTOCOL, S.PROTOCOL == 1 and cfg is Dictionary

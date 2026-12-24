@@ -162,6 +162,8 @@ func _on_node_added(node: Node) -> void:
 			_open_install_log(node)
 	elif node.scene_file_path == MAIN_MENU and _launching():
 		_on_main_menu()
+	elif String(node.name).begins_with("MP8WarmPress"):
+		_watch_warm_press(node)
 
 func _process(delta: float) -> void:
 	if _launch.get("look", "native") == "hi":
@@ -556,7 +558,7 @@ func _open_log(kind: String, first: Array) -> void:
 		"overtime: %s" % _overtime_build(),
 		"window: %s, mode %d, vsync %d, max_fps %d" % [get_window().size, get_window().mode, DisplayServer.window_get_vsync_mode(), Engine.max_fps],
 		"renderer: %s on %s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name()],
-		"frame_ms: every frame's _process delta in that second; perf_summary.py counts state %s as playing" % PLAYING_STATE,
+		"frame_ms: every frame's wall-clock time in that second (not the delta, which Godot caps near 150 ms); perf_summary.py counts state %s as playing" % PLAYING_STATE,
 		"process_ms, physics_ms: Godot's TIME_PROCESS and TIME_PHYSICS_PROCESS, the slowest step of the previous second, not an average",
 	]
 	if not _frame_log.open(file, header):
@@ -1455,6 +1457,54 @@ func _check_hunt_names(mg, n: int) -> void:
 	ok("Inside Job: the flashlights' hand glows still draw no shadow once the hunt has started", lit.is_empty(),
 		lit.map(func(l): return mg.get_path_to(l)))
 
+# Extended's dividers at 5-8 seats: one between every two strips and one outside each end, the walls between the
+# game's four escalators cut out of the platform. `strips` is empty at 4 seats, where the game's arena is untouched.
+func _check_wrong_way_dividers(mg, strips: Array) -> void:
+	var holder: Node = mg.get_node_or_null("MP8V_Dividers")
+	var rail = mg.get_node_or_null("escalator pit art11/Plane_003")
+	var floor_node = mg.get_node_or_null("escalator pit art11/base platform")
+	var tris: int = floor_node.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3 if floor_node != null else -1
+	var sides: Array = _wrong_way_sides(mg)
+	if strips.is_empty():
+		ok("Wrong Way at 4: the game's handrails and platform, no dividers",
+			holder == null and rail != null and rail.visible and tris == 678, [holder, rail.visible if rail != null else "no Plane_003", tris])
+		ok("Wrong Way at 4: the game's own fence and rock", sides[0] == 9 and sides[1] == 0, sides)
+		return
+	var want: Array = [strips[0] - 1.6]
+	for i in strips.size() - 1:
+		want.append((strips[i] + strips[i + 1]) * 0.5)
+	want.append(strips[-1] + 1.6)
+	# The last child is the plate under all of them. A divider is steel, rail, strip, glass and the housing below.
+	var dividers: Array = holder.get_children().slice(0, -1) if holder != null else []
+	var at: Array = dividers.map(func(d): return snappedf(d.global_position.x, 0.01))
+	ok("Wrong Way 8p: 9 dividers between and beside the strips, 5 meshes each",
+		at.size() == 9 and range(9).all(func(i): return absf(at[i] - want[i]) < 0.05) and dividers.all(func(d): return d.get_child_count() == 5), at)
+	ok("Wrong Way 8p: the old walls are cut out of the platform", tris == 546, tris)
+	ok("Wrong Way 8p: the fence and rock moved out, none of it over the outer dividers", sides[0] == 9 and sides[1] == 9 and sides[2] > 13.3, sides)
+
+
+# The fence and rock meshes: how many there are, how many are not the scene's own (a mesh built at runtime has no
+# path), and the nearest any of them comes to the middle beside the lanes.
+func _wrong_way_sides(mg) -> Array:
+	var count := 0
+	var moved := 0
+	var nearest := INF
+	for node in mg.find_children("*", "MeshInstance3D", true, false):
+		var path := String(mg.get_path_to(node)).to_lower()
+		if not ("quarry rock1" in path or "fence1" in path):
+			continue
+		count += 1
+		moved += 1 if node.mesh.resource_path == "" else 0
+		for k in node.mesh.get_surface_count():
+			for v in node.mesh.surface_get_arrays(k)[Mesh.ARRAY_VERTEX]:
+				var w: Vector3 = node.global_transform * v
+				# Up from the strips' path, which climbs from y -1.17 at z -0.96.
+				var h: float = w.y + 1.17 + (w.z + 0.96) * 0.5477
+				if w.z < -1.0 and w.z > -20.0 and h > -1.0 and h < 5.0 and absf(w.x) > 8.0:
+					nearest = minf(nearest, absf(w.x))
+	return [count, moved, snappedf(nearest, 0.01)]
+
+
 # Wrong Way's hand IKs pull the hands onto the handrails: off where the eight-strip build hid them, as shipped
 # at 4 seats. The torso lean is kept at both.
 func _check_wrong_way_arms(mg, n: int, rails_hidden: bool) -> void:
@@ -1638,6 +1688,28 @@ func _check_debris_couch(mg, n: int) -> void:
 		mg._mp8_couch == oval and mg.platforms.size() == decks and off_oval.is_empty() and lifts == decks and stock_floor != null and stock_floor.disabled,
 		[mg._mp8_couch, mg.platforms.size(), off_oval, lifts, stock_floor.disabled if stock_floor != null else "no floor shape"])
 
+# Debris Platforms' see-through presses drawn as the minigame loads, so their shaders compile there and not
+# half a second after the first slam. Looked at as each leaves: its children are still on it.
+var _warm_presses: Array = []
+
+func _watch_warm_press(holder: Node3D) -> void:
+	holder.tree_exiting.connect(func():
+		var copies: Array = holder.get_children().filter(func(c): return c is MeshInstance3D and c.mesh != null and c.layers != 0)
+		var mg = get_tree().current_scene.get("minigame")
+		_warm_presses.append({"mg": mg, "copies": copies.size(), "y": holder.position.y,
+			"clear": copies.all(func(c): return is_equal_approx(c.transparency, DEBRIS_FADED)),
+			"solid": holder.find_children("*", "CollisionObject3D", true, false).size(),
+			"card": is_instance_valid(mg) and mg.minigame_overlay.anim_round_fader.is_playing()}), CONNECT_ONE_SHOT)
+
+func _check_debris_warm(mg, n: int) -> void:
+	var seen: Array = _warm_presses.filter(func(w): return w["mg"] == mg)
+	if n <= 4:
+		ok("Debris Platforms: at %d seats, where the game's slam never fades, no press is drawn ahead" % n, seen.is_empty(), seen.size())
+		return
+	ok("Debris Platforms: at %d seats each of the %d presses is drawn see-through where it lands, before the round card, and touches nothing" % [n, mg.platforms.size()],
+		seen.size() == mg.platforms.size() and seen.all(func(w): return w["copies"] > 0 and w["clear"] and w["solid"] == 0 and not w["card"] and is_equal_approx(w["y"], DEBRIS_SLAM_Y)),
+		seen.map(func(w): return [w["copies"], w["clear"], w["solid"], w["card"], w["y"]]))
+
 # Debris Platforms' throw, measured: throw_rpc's impulse (update_interaction's 20 degrees up) at throw_power and
 # four multiples. Fired from SKY above the arena, where nothing is in its way (scenery and players stop throws at
 # deck height), from the grab position's height over its "deck". Logs where the rock comes down past the capsule's
@@ -1812,11 +1884,13 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 		if mg_name == "SpineBreaker":
 			_watch_spider_targets(mg, n)
 		if want_8p and mg_name == "EscalatorPit":
+			_check_wrong_way_dividers(mg, [])
 			await _check_wrong_way_arms(mg, n, false)
 		# The fade check collapses decks and kills players, which a drop count must not see.
 		if on_mp8 and mg_name == "JunkPlatform" and not _launch.get("dwatch", false):
 			_watch_debris_drops(mg, n)
 			_check_debris_couch(mg, n)
+			_check_debris_warm(mg, n)
 			await _check_debris_aim(mg, n)
 			await _check_debris_fade(mg, n)
 		if want_8p and mg_name == "ForkliftCertified":
@@ -1846,6 +1920,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 				ok("Wrong Way 8p: 8 strips about 3.2 apart, 8 spawns, the handrails hidden",
 					xs.size() == 8 and gaps.all(func(g): return absf(g - 3.2) < 0.1) and mg.player_spawn_positions.size() == 8 and rail != null and not rail.visible,
 					[gaps, mg.player_spawn_positions.size(), rail.visible if rail != null else "no Plane_003"])
+				_check_wrong_way_dividers(mg, xs)
 				await _check_wrong_way_arms(mg, n, true)
 			else:
 				ok("Wrong Way: Overtime's 8 lanes in pairs 12.8 apart, the survival belt",
@@ -1890,6 +1965,7 @@ func _check_layout(mg, mg_name: String, n: int) -> void:
 			if on_mp8 and not _launch.get("dwatch", false):
 				_watch_debris_drops(mg, n)
 				_check_debris_couch(mg, n)
+				_check_debris_warm(mg, n)
 				await _check_debris_aim(mg, n)
 				await _check_debris_fade(mg, n)
 		"BurnRecycle":
@@ -4266,6 +4342,86 @@ func _check_filter_turn(mg) -> void:
 				jumps.append("%s %s -> %s" % [subs[i].get_parent().get_parent().get_parent().name, before[i], subs[i].rotation])
 	ok("The Filter: no view jumps as the second victim's turn starts (%d views)" % subs.size(), jumps.is_empty(), jumps)
 
+# Forklift Certified's bays above 4 seats, read off the floor mesh and the panels rather than the build's own
+# numbers: each bay in a floor piece of the game's size, its counter at the piece's near edge facing the camera.
+const FORKLIFT_FLOOR := "forklift certified visuals1/main floor_001"
+const FORKLIFT_PIECE := Vector2(16.68, 17.8)
+const FORKLIFT_PANEL := Vector2(4.6, 2.8)
+
+func _check_forklift_bays(mg, walls: CSGBox3D) -> void:
+	var node: MeshInstance3D = mg.get_node_or_null(FORKLIFT_FLOOR) as MeshInstance3D
+	var surface: int = node.mesh.surface_find_by_name("area indicator") if node != null else -1
+	if surface < 0:
+		ok("Forklift 8p: the floor mesh has the bay pieces", false)
+		return
+	var bays: Array = mg.delivery_area_parent.get_children()
+	var centres: Array = bays.map(func(b): return (mg._mp8v_zone_rect(b) as Rect2).get_center())
+	# The surface's triangles, seen from above, merged into the pieces they form.
+	var arrays: Array = node.mesh.surface_get_arrays(surface)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var found: Array = []
+	for i in range(0, indices.size(), 3):
+		var a: Vector3 = node.global_transform * verts[indices[i]]
+		var piece := Rect2(a.x, a.z, 0.0, 0.0)
+		for j in [1, 2]:
+			var b: Vector3 = node.global_transform * verts[indices[i + j]]
+			piece = piece.expand(Vector2(b.x, b.z))
+		for k in range(found.size() - 1, -1, -1):
+			if (found[k] as Rect2).grow(0.05).intersects(piece, true):
+				piece = piece.merge(found[k])
+				found.remove_at(k)
+		found.append(piece)
+	var pieces: Array = centres.map(func(at):
+		var under: Array = found.filter(func(r): return (r as Rect2).has_point(at))
+		return under[0] if under.size() == 1 else Rect2())
+	ok("Forklift 8p: every bay lies in its own floor piece, at the game's size",
+		found.size() == 8 and pieces.size() == 8 and pieces.all(func(r): return r.size.distance_to(FORKLIFT_PIECE) < 0.1), [found.size(), pieces])
+	# The vents' backing ("void") lies wholly under the added bays, so it is the one surface that goes.
+	var game: Node = (load("res://minigames/forklift_certified/forklift_certified.tscn") as PackedScene).instantiate()
+	var stock: MeshInstance3D = game.get_node(FORKLIFT_FLOOR) as MeshInstance3D
+	var want: Dictionary = {}
+	for i in stock.mesh.get_surface_count():
+		if stock.mesh.surface_get_name(i) != "void":
+			want[stock.mesh.surface_get_name(i)] = stock.get_active_material(i)
+	var have: Dictionary = {}
+	for i in node.mesh.get_surface_count():
+		have[node.mesh.surface_get_name(i)] = node.get_active_material(i)
+	game.free()
+	ok("Forklift 8p: every surface of the floor keeps the game's material", want.size() > 1 and have == want, [have, want])
+	var c: Vector3 = walls.global_position
+	var inside := Rect2(c.x - walls.size.x * 0.5, c.z - walls.size.z * 0.5, walls.size.x, walls.size.z)
+	var overlaps: Array = []
+	for i in pieces.size():
+		for j in range(i + 1, pieces.size()):
+			if (pieces[i] as Rect2).intersects(pieces[j]):
+				overlaps.append([i, j])
+	ok("Forklift 8p: the floor pieces are inside the walls, none overlapping",
+		pieces.all(func(r): return r.has_area() and inside.encloses(r)) and overlaps.is_empty(), [overlaps, inside])
+	var cam: Camera3D = mg.get_node(mg.MP8V_CAMERA) as Camera3D
+	var region: Rect2 = mg.crate_manager.mp8_spawn_region
+	var wrong: Array = []
+	var unseen: Array = []
+	var crated: Array = []
+	for i in bays.size():
+		var panel: Node3D = bays[i].display_background_mesh_instance
+		var p: Vector3 = panel.global_position
+		var rect := Rect2(Vector2(p.x, p.z) - FORKLIFT_PANEL * 0.5, FORKLIFT_PANEL)
+		var turned: float = absf(panel.global_basis.x.normalized().x - 1.0)
+		if not pieces[i].encloses(rect) or absf(p.x - centres[i].x) > 0.5 or pieces[i].end.y - rect.end.y > 1.0 or turned > 0.001:
+			wrong.append([bays[i].name, p, turned])
+		for k in 4:
+			if not cam.is_position_in_frustum(Vector3(rect.position.x + rect.size.x * (k % 2), p.y, rect.position.y + rect.size.y * (k / 2))):
+				unseen.append(bays[i].name)
+		# A crate's centre anywhere in the region, half a crate to each side of it.
+		if rect.grow(1.5).intersects(region):
+			crated.append(bays[i].name)
+	ok("Forklift 8p: every counter lies in front of its own bay, unturned", wrong.is_empty(), wrong)
+	ok("Forklift 8p: every counter is in the camera's view", unseen.is_empty(), unseen)
+	ok("Forklift 8p: no crate can start over a counter", region.has_area() and crated.is_empty(), [region, crated])
+	var digits: Array = bays.map(func(b): return snappedf(b.counter_label.scale.x, 0.001))
+	ok("Forklift 8p: every counter's digits are 1.35 times the game's", digits.all(func(d): return is_equal_approx(d, 0.183)), digits)
+
 # Forklift Certified's yard: above 4 seats the build's pick scales the walls, bays and camera; at 4 or
 # fewer the shipped yard is untouched. The stock walls are 53.57 x 58.57 in the scene.
 func _check_forklift_yard(mg, n: int) -> void:
@@ -4280,7 +4436,12 @@ func _check_forklift_yard(mg, n: int) -> void:
 		ok("Forklift: the shipped yard at %d seats" % n,
 			mg._mp8v_yard == Vector2.ONE and size.is_equal_approx(stock) and holder.position.is_zero_approx(),
 			[mg._mp8v_yard, size, holder.position])
+		var floor_mesh: Mesh = (mg.get_node(FORKLIFT_FLOOR) as MeshInstance3D).mesh
+		var digits: Array = mg.delivery_area_parent.get_children().map(func(a): return snappedf(a.counter_label.scale.x, 0.001))
+		ok("Forklift: the game's own floor and digits at %d seats" % n,
+			floor_mesh.resource_path != "" and digits == [0.135, 0.135, 0.135, 0.135], [floor_mesh.resource_path, digits])
 		return
+	_check_forklift_bays(mg, walls)
 	var yard: Vector2 = mg._mp8v_yard
 	ok("Forklift 8p: the yard is the build's pick, grown", yard == mg.MP8V_YARD_SCALE and yard.x > 1.0 and yard.y > 1.0, [yard, mg.MP8V_YARD_SCALE])
 	ok("Forklift 8p: the walls scaled with it", size.is_equal_approx(stock * yard), [size, stock * yard])
